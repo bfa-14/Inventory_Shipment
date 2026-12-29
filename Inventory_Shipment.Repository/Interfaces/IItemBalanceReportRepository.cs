@@ -66,6 +66,13 @@ public sealed class ItemBalanceEventRow
     public decimal? Cost { get; init; }
     public decimal? Amount { get; init; }
     public string GroupCode { get; init; } = string.Empty;
+
+    /// <summary>
+    /// (124) A row of a BIVAC item: it is worth its own cost, in or out (first in first out wrote the cost of the pieces
+    /// taken on every out), never the running average.
+    /// </summary>
+    public bool ByRowCost { get; init; }
+
     public bool InScope { get; init; }
     public bool InPeriod { get; init; }
     public DateTime? EventAt { get; init; }

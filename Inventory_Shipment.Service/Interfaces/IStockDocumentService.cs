@@ -41,6 +41,13 @@ public interface IStockDocumentService
 
     Task<Result<decimal>> GetOnHandAsync(int itemId, int warehouseId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// (124) What each line's pieces would cost first in first out, as the stock stands now: the BIVAC Out page's proposal.
+    /// The cost comes empty for a reader without View item costs; the pieces left and their date do not.
+    /// </summary>
+    Task<Result<IReadOnlyList<FifoCostLineDto>>> FifoCostsAsync(
+        FifoCostsRequest request, int userId, IReadOnlySet<string> permissions, CancellationToken cancellationToken = default);
+
     Task<Result<PagedResult<StockDocumentListDto>>> SearchAsync(
         StockDocumentQuery query, IReadOnlySet<string> permissions, CancellationToken cancellationToken = default);
 

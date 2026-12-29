@@ -10,11 +10,11 @@ namespace Inventory_Shipment.Repository.Interfaces;
 public interface ICostingReportRepository
 {
     /// <summary>
-    /// inventory.vw_InventoryValuation, or ...ByWarehouse when a warehouse is named. Not paged: the
-    /// page sums and sorts the rows itself, and a total over one page would be a wrong total.
+    /// reporting.usp_StockValuation_Data (script 124): the rows to price and, for a date, the events the average is
+    /// replayed from. Not paged: the page sums and sorts the rows itself, and a total over one page would be a wrong total.
     /// </summary>
-    Task<IReadOnlyList<InventoryValuationRowDto>> ValuationAsync(
-        int? warehouseId, CancellationToken cancellationToken = default);
+    Task<(IReadOnlyList<InventoryValuationDataRow> Rows, IReadOnlyList<InventoryValuationEventRow> Events)> ValuationAsync(
+        int? warehouseId, int? familyId, bool includeBivac, DateOnly? asOf, CancellationToken cancellationToken = default);
 
     /// <summary>sales.usp_SalesProfit_Report — one row per group, already summed in SQL.</summary>
     Task<IReadOnlyList<SalesProfitRowDto>> SalesProfitAsync(

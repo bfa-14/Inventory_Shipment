@@ -288,6 +288,32 @@ public sealed record ContainerChargeDto : ContainerChargeFlags
     public string? BivacOutNumber { get; init; }
     public byte? BivacOutStatus { get; init; }
 
+    /* (124) A BIVAC charge takes one piece of its item out of a warehouse, first in first out. */
+
+    /// <summary>The charge's type is ticked "BIVAC charge" (Configuration › Charge Types).</summary>
+    public bool IsBivacType { get; init; }
+
+    /// <summary>The warehouse the piece is taken from: the one named on the charge, else the container's own. Null: none usable.</summary>
+    public int? BivacWarehouseId { get; init; }
+
+    public string? BivacWarehouseCode { get; init; }
+    public string? BivacWarehouseName { get; init; }
+
+    /// <summary>The amount was typed: it stays whatever the piece cost. False: the amount is the piece's cost, set again when the charge is posted.</summary>
+    public bool BivacCostTyped { get; init; }
+
+    /// <summary>Posted: what the piece taken really cost, first in first out.</summary>
+    public decimal? BivacFifoCostBase { get; init; }
+
+    /// <summary>A draft: what the oldest piece in the warehouse costs now.</summary>
+    public decimal? BivacProposedCostBase { get; init; }
+
+    /// <summary>A draft: the pieces of the item left in the warehouse.</summary>
+    public int? BivacAvailableBase { get; init; }
+
+    /// <summary>A draft: the date of the oldest piece.</summary>
+    public DateTime? BivacOldestDate { get; init; }
+
     /* (113) A cash charge: how and from where it was paid, and the payment its posting made. */
     public int? PaymentMethodId { get; init; }
     public string? PaymentMethodName { get; init; }
@@ -357,11 +383,18 @@ public sealed class CreateContainerChargeRequest : IValidatableObject
     public string? Notes { get; init; }
 
     /// <summary>
-    /// (97) The BIVAC item of a BIVAC / Inspection charge (charge type BIV), required for it and refused for another type:
-    /// each container's charge is then the item's cost at its port, in the base currency (TotalAmount, CurrencyId and
-    /// SplitRule are not used), and posting the charge posts a BIVAC Out of 1 piece from the container's warehouse.
+    /// (97, 124) The BIVAC item of a BIVAC charge (a charge type ticked "BIVAC charge"), required for it and refused for
+    /// another type: each container's charge is then what a piece of the item costs, first in first out, in the base
+    /// currency (TotalAmount, CurrencyId and SplitRule are not used) - or the cost typed for it in <see cref="Bivac"/> -
+    /// and posting the charge posts a BIVAC Out of 1 piece from the charge's warehouse.
     /// </summary>
     public int? BivacItemId { get; init; }
+
+    /// <summary>
+    /// (124) Per container of a BIVAC charge, what differs from the default: the warehouse its piece is taken from (null:
+    /// the container's own) and a typed cost (null: first in first out). A container left out takes both defaults.
+    /// </summary>
+    public IReadOnlyList<ContainerBivacRequest> Bivac { get; init; } = [];
 
     /// <summary>(113) 1 Cash, 2 On account (null = On account).</summary>
     [Range(1, 2)]
@@ -394,7 +427,30 @@ public sealed class CreateContainerChargeRequest : IValidatableObject
             yield return new ValidationResult(
                 "Allocation method must be Value, Quantity, Weight, Volume or Manual.", [nameof(AllocationMethod)]);
         }
+
+        if (Bivac.Any(b => b is null))
+        {
+            yield return new ValidationResult("A container of the BIVAC list is empty.", [nameof(Bivac)]);
+        }
+        else if (Bivac.Select(b => b.ContainerId).Distinct().Count() != Bivac.Count)
+        {
+            yield return new ValidationResult("Each container once in the BIVAC list.", [nameof(Bivac)]);
+        }
     }
+}
+
+/// <summary>(124) One container of a BIVAC charge: where its piece is taken from, and a typed cost.</summary>
+public sealed class ContainerBivacRequest
+{
+    [Range(1, int.MaxValue)]
+    public int ContainerId { get; init; }
+
+    /// <summary>Null: the container's own warehouse.</summary>
+    public int? WarehouseId { get; init; }
+
+    /// <summary>Base currency. Null: the cost of the oldest piece, first in first out.</summary>
+    [Range(0, 9999999999999999.99)]
+    public decimal? CostBase { get; init; }
 }
 
 /// <summary>A manual share of a charge on one container line, in the base currency.</summary>
@@ -446,6 +502,15 @@ public sealed class UpdateContainerChargeRequest : IValidatableObject
     public IReadOnlyList<ChargeManualShareRequest> Manual { get; init; } = [];
 
     public string? RowVersion { get; init; }
+
+    /// <summary>(124) A BIVAC charge: the warehouse its piece is taken from. Null: as it is (the container's own until one is named).</summary>
+    public int? BivacWarehouseId { get; init; }
+
+    /// <summary>
+    /// (124) A BIVAC charge: true = <see cref="Amount"/> is typed and stays; false = the amount is the cost of the oldest
+    /// piece, first in first out (Amount is not used); null = as it is, typed when the amount changes.
+    /// </summary>
+    public bool? BivacCostTyped { get; init; }
 
     /// <summary>(113) 1 Cash, 2 On account (null = On account).</summary>
     [Range(1, 2)]
@@ -505,6 +570,12 @@ public sealed class ChargePostPreviewDto
     public decimal? ToStockBase { get; init; }
     public decimal? ToCostOfSalesBase { get; init; }
     public string? Problem { get; init; }
+
+    /// <summary>(124) A BIVAC charge: <see cref="AmountBase"/> is what it will be posted at (the piece it takes, or the typed cost).</summary>
+    public bool IsBivac { get; init; }
+
+    /// <summary>(124) The warehouse its piece is taken from.</summary>
+    public string? BivacWarehouseCode { get; init; }
 }
 
 /// <summary>Posting one charge carries the version the caller saw.</summary>
@@ -609,70 +680,68 @@ public sealed class ContainerChargeQuery
     public int PageSize { get; init; } = 10;
 }
 
-/* ── (97) BIVAC ────────────────────────────────────────────────────────────────────────────── */
+/* ── (97, 124) BIVAC ───────────────────────────────────────────────────────────────────────── */
 
-/// <summary>An active BIVAC item as Add charge offers it for the chosen containers: its cost at each one's port.</summary>
+/// <summary>An active BIVAC item as Add charge offers it, with the pieces the company holds of it (goods on the way left out).</summary>
 public sealed class BivacChargeOptionDto
 {
     public int ItemId { get; init; }
     public string ItemCode { get; init; } = string.Empty;
     public string ItemName { get; init; } = string.Empty;
-    public int Containers { get; init; }
-
-    /// <summary>The containers whose port has a cost for it: all of them, or the charge is refused.</summary>
-    public int Priced { get; init; }
-
-    /// <summary>The sum of the costs (base currency) over the priced containers.</summary>
-    public decimal? TotalBase { get; init; }
-
-    /// <summary>"Dar es Salaam, Beira": the ports with no cost for it.</summary>
-    public string? MissingPorts { get; init; }
+    public int OnHandBase { get; init; }
 }
 
-/// <summary>The port each container's BIVAC is paid at (port of destination, else final destination, else loading).</summary>
-public sealed class BivacContainerPortDto
+/// <summary>
+/// (124) One container of a BIVAC charge about to be typed: the warehouse its piece would be taken from and what that piece
+/// costs. Containers sharing a warehouse take its pieces one after the other, oldest first, in the order of their ids.
+/// </summary>
+public sealed class BivacContainerPieceDto
 {
     public int ContainerId { get; init; }
     public string ContainerRef { get; init; } = string.Empty;
-    public int? PortId { get; init; }
-    public string? PortName { get; init; }
+    public int ItemId { get; init; }
+
+    /// <summary>The warehouse asked for, else the container's own. Null: none usable (inactive, a parent, none set).</summary>
+    public int? WarehouseId { get; init; }
+
+    public string? WarehouseCode { get; init; }
+    public string? WarehouseName { get; init; }
+
+    /// <summary>The pieces of the item left in the warehouse.</summary>
+    public int AvailableBase { get; init; }
+
+    /// <summary>A piece is there for this container, after the containers before it.</summary>
+    public bool HasPiece { get; init; }
+
+    /// <summary>What that piece costs (base currency); without a piece, the newest known cost.</summary>
+    public decimal? CostBase { get; init; }
+
+    public DateTime? OldestDate { get; init; }
 }
 
-/// <summary>The containers a BIVAC charge is about to be typed for (a POST: any number of them).</summary>
+/// <summary>One container of the question: its warehouse when it is not the container's own.</summary>
+public sealed class BivacOptionContainerRequest
+{
+    public int ContainerId { get; init; }
+    public int? WarehouseId { get; init; }
+}
+
+/// <summary>The containers a BIVAC charge is about to be typed for (a POST: any number of them), and the item once chosen.</summary>
 public sealed class BivacChargeOptionsRequest
 {
     public IReadOnlyList<int> ContainerIds { get; init; } = [];
+
+    /// <summary>The warehouses chosen so far; a container of ContainerIds left out takes its own.</summary>
+    public IReadOnlyList<BivacOptionContainerRequest> Containers { get; init; } = [];
+
+    /// <summary>The BIVAC item chosen: the answer then carries each container's piece.</summary>
+    public int? ItemId { get; init; }
 }
 
 public sealed class BivacChargeOptionsDto
 {
     public IReadOnlyList<BivacChargeOptionDto> Items { get; init; } = [];
-    public IReadOnlyList<BivacContainerPortDto> Containers { get; init; } = [];
-}
 
-/// <summary>A BIVAC item's cost at one port (base currency).</summary>
-public sealed class ItemBivacPortCostDto
-{
-    public int PortId { get; init; }
-    public string PortCode { get; init; } = string.Empty;
-    public string PortName { get; init; } = string.Empty;
-    public string? CountryCode { get; init; }
-    public decimal CostBase { get; init; }
-    public DateTime UpdatedAtUtc { get; init; }
-    public string? UpdatedByName { get; init; }
-}
-
-public sealed class ItemBivacPortCostRequest
-{
-    [Range(1, int.MaxValue)]
-    public int PortId { get; init; }
-
-    [Range(0, 9999999999999999.99)]
-    public decimal? CostBase { get; init; }
-}
-
-/// <summary>The whole list: a port left out has no cost.</summary>
-public sealed class SetItemBivacPortCostsRequest
-{
-    public IReadOnlyList<ItemBivacPortCostRequest> Costs { get; init; } = [];
+    /// <summary>Empty until an item is asked for.</summary>
+    public IReadOnlyList<BivacContainerPieceDto> Containers { get; init; } = [];
 }

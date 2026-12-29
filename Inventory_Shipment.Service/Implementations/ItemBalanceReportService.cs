@@ -466,7 +466,7 @@ public sealed class ItemBalanceReportService : IItemBalanceReportService
         while (i < events.Count)
         {
             var itemId = events[i].ItemId;
-            decimal onHand = 0, average = 0;
+            decimal onHand = 0, average = 0, held = 0;
             decimal? start = null;
             for (; i < events.Count && events[i].ItemId == itemId; i++)
             {
@@ -477,7 +477,19 @@ public sealed class ItemBalanceReportService : IItemBalanceReportService
                 }
 
                 decimal value;
-                if (e.Amount is { } adjustment)
+                if (e.ByRowCost)
+                {
+                    // (124) A BIVAC ITEM LEAVES FIRST IN FIRST OUT: each row is worth what it says, and the item's average
+                    // is what the pieces left are worth, divided by them.
+                    value = e.Qty * (e.Cost ?? average);
+                    held += value;
+                    onHand += e.Qty;
+                    if (onHand > 0)
+                    {
+                        average = Math.Round(held / onHand, 6);
+                    }
+                }
+                else if (e.Amount is { } adjustment)
                 {
                     value = adjustment;
                     if (onHand > 0)
@@ -492,8 +504,8 @@ public sealed class ItemBalanceReportService : IItemBalanceReportService
                     if (onHand + e.Qty > 0)
                     {
                         // At or below zero the stock held counts as none: the receipt that brings it back sets the average.
-                        var held = Math.Max(onHand, 0);
-                        average = Math.Round((held * average + e.Qty * cost) / (held + e.Qty), 6);
+                        var before = Math.Max(onHand, 0);
+                        average = Math.Round((before * average + e.Qty * cost) / (before + e.Qty), 6);
                     }
 
                     onHand += e.Qty;

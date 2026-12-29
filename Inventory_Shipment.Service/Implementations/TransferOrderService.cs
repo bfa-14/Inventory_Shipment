@@ -1177,6 +1177,7 @@ public sealed partial class TransferOrderService : ITransferOrderService
         SqlErrors.StockDocumentNotDraft => new RuleFailure(ErrorType.Conflict, exception.Message, "NOT_DRAFT"),
         SqlErrors.StockDocumentNotFound => new RuleFailure(ErrorType.NotFound, exception.Message, "NOT_FOUND"),
         SqlErrors.StockDocumentInsufficientStock => new RuleFailure(ErrorType.Conflict, exception.Message, "INSUFFICIENT_STOCK"),
+        SqlErrors.FifoPiecesTaken => new RuleFailure(ErrorType.Conflict, exception.Message, "PIECES_TAKEN"),   // (124)
         SqlErrors.StockDocumentMasterInactive => new RuleFailure(ErrorType.Validation, exception.Message, "MASTER_INACTIVE"),
         SqlErrors.StockDocumentNoLines => new RuleFailure(ErrorType.Validation, exception.Message, "NO_LINES"),
         // Also the dispatch lock not obtained in 30 s ("Another dispatch from LKS-01 is being posted. Try again in a moment."), as 63010.

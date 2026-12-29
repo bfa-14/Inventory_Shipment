@@ -17,36 +17,29 @@ public sealed class CostingReportRepository : ICostingReportRepository
     }
 
     /// <summary>
-    /// The two valuation views, read directly: they are views rather than procedures because they
-    /// are what a report tool would attach to, and a procedure wrapping a SELECT * would add
-    /// nothing. Ordered by code so the page and an export agree without sorting either.
+    /// reporting.usp_StockValuation_Data (script 124): the pieces of each item (and warehouse), with what the service needs
+    /// to price them - the stored average, the ledger's value (a BIVAC item's, first in first out), the last costs - and,
+    /// for a date, the events it replays the average from.
     /// </summary>
-    public async Task<IReadOnlyList<InventoryValuationRowDto>> ValuationAsync(
-        int? warehouseId, CancellationToken cancellationToken = default)
+    public async Task<(IReadOnlyList<InventoryValuationDataRow> Rows, IReadOnlyList<InventoryValuationEventRow> Events)> ValuationAsync(
+        int? warehouseId, int? familyId, bool includeBivac, DateOnly? asOf, CancellationToken cancellationToken = default)
     {
-        const string companyWide = """
-            SELECT v.ItemId, v.ItemCode, v.ItemName,
-                   WarehouseId = CAST(NULL AS INT), WarehouseCode = CAST(NULL AS NVARCHAR(20)), WarehouseName = CAST(NULL AS NVARCHAR(100)),
-                   v.OnHandBase, v.AverageCost, v.InventoryValue
-            FROM inventory.vw_InventoryValuation v
-            ORDER BY v.ItemCode;
-            """;
-
-        const string perWarehouse = """
-            SELECT v.ItemId, v.ItemCode, v.ItemName, v.WarehouseId, v.WarehouseCode, v.WarehouseName,
-                   v.OnHandBase, v.AverageCost, v.InventoryValue
-            FROM inventory.vw_InventoryValuationByWarehouse v
-            WHERE v.WarehouseId = @WarehouseId
-            ORDER BY v.ItemCode;
-            """;
+        var parameters = new DynamicParameters();
+        parameters.Add("WarehouseId", warehouseId, DbType.Int32);
+        parameters.Add("FamilyId", familyId, DbType.Int32);
+        parameters.Add("IncludeBivac", includeBivac, DbType.Boolean);
+        parameters.Add("AsOf", asOf?.ToDateTime(TimeOnly.MinValue), DbType.Date);
 
         await using var connection = _connectionFactory.Create();
-        var rows = await connection.QueryAsync<InventoryValuationRowDto>(new CommandDefinition(
-            warehouseId is null ? companyWide : perWarehouse,
-            new { WarehouseId = warehouseId },
-            cancellationToken: cancellationToken));
+        await using var grid = await connection.QueryMultipleAsync(new CommandDefinition(
+            "reporting.usp_StockValuation_Data", parameters,
+            commandType: CommandType.StoredProcedure, commandTimeout: 120, cancellationToken: cancellationToken));
 
-        return rows.AsList();
+        var rows = (await grid.ReadAsync<InventoryValuationDataRow>()).AsList();
+        var events = asOf is null || grid.IsConsumed
+            ? []
+            : (await grid.ReadAsync<InventoryValuationEventRow>()).AsList();
+        return (rows, events);
     }
 
     public async Task<IReadOnlyList<SalesProfitRowDto>> SalesProfitAsync(

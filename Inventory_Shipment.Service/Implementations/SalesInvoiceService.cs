@@ -969,6 +969,7 @@ public sealed class SalesInvoiceService : ISalesInvoiceService
         SqlErrors.SalesDocumentNotDraft => new RuleFailure(ErrorType.Conflict, exception.Message, "NOT_DRAFT"),
         SqlErrors.SalesDocumentNotFound => new RuleFailure(ErrorType.NotFound, exception.Message, "NOT_FOUND"),
         SqlErrors.SalesDocumentInsufficientStock => new RuleFailure(ErrorType.Conflict, exception.Message, "INSUFFICIENT_STOCK"),
+        SqlErrors.FifoPiecesTaken => new RuleFailure(ErrorType.Conflict, exception.Message, "PIECES_TAKEN"),   // (124)
         SqlErrors.SalesDocumentOutOfStockConfirm => new RuleFailure(ErrorType.Conflict, exception.Message, "OUT_OF_STOCK_CONFIRM"),
         SqlErrors.SalesDocumentMasterInactive => new RuleFailure(ErrorType.Validation, exception.Message, "MASTER_INACTIVE"),
         SqlErrors.SalesDocumentNoLines => new RuleFailure(ErrorType.Validation, exception.Message, "NO_LINES"),

@@ -594,12 +594,12 @@ public sealed class ContainerChargeImportService : IContainerChargeImportService
             return null;
         }
 
-        // (97) A BIVAC charge names its BIVAC item and takes that item's cost at each container's port: typed with
-        // Add charge…, never imported.
-        if (string.Equals(type.ChargeCode.Trim(), "BIV", StringComparison.OrdinalIgnoreCase))
+        // (97, 124) A BIVAC charge names its BIVAC item and the warehouse its piece is taken from: typed with Add charge…,
+        // never imported. The type's tick says it (Configuration › Charge Types), not its code.
+        if (type.IsBivac)
         {
-            verdict.Errors.Add("A BIVAC charge is entered with Add charge…: it names the BIVAC item and takes its cost at each "
-                               + "container's port (Item Definition › BIVAC cost per port).");
+            verdict.Errors.Add("A BIVAC charge is entered with Add charge…: it names the BIVAC item and the warehouse its piece "
+                               + "is taken from.");
             return null;
         }
 

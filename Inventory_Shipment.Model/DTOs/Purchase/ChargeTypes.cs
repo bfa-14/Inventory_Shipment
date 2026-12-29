@@ -47,6 +47,12 @@ public sealed class ChargeTypeDto
     /// <summary>(102) Lowers the cost instead of adding to it: its charges are stored negative (spare parts taken out, a refund).</summary>
     public bool IsDeduction { get; init; }
 
+    /// <summary>
+    /// (124) A BIVAC charge: a container charge of this type names a BIVAC item and takes one piece of it out of stock,
+    /// first in first out. The tick decides it, never the type's code.
+    /// </summary>
+    public bool IsBivac { get; init; }
+
     public string? Description { get; init; }
     public bool IsActive { get; init; }
 
@@ -73,6 +79,9 @@ public sealed class ChargeTypeLookupDto
 
     /// <summary>(102) A deduction: what is typed on a charge of this type is taken off the cost.</summary>
     public bool IsDeduction { get; init; }
+
+    /// <summary>(124) A BIVAC charge: it names a BIVAC item and takes one piece of it out of stock.</summary>
+    public bool IsBivac { get; init; }
 }
 
 public sealed class ChargeTypeQuery
@@ -112,6 +121,9 @@ public sealed class SaveChargeTypeRequest : IValidatableObject
     /// <summary>(102) A deduction type; null keeps what the type has (false on a new one). It cannot change once the type is used.</summary>
     public bool? IsDeduction { get; init; }
 
+    /// <summary>(124) A BIVAC charge type; null keeps what the type has (false on a new one). It cannot change once container charges use the type.</summary>
+    public bool? IsBivac { get; init; }
+
     [StringLength(500)]
     public string? Description { get; init; }
 
@@ -143,6 +155,12 @@ public sealed class SaveChargeTypeRequest : IValidatableObject
         {
             yield return new ValidationResult(
                 "A deduction lowers the landed cost: tick Include in landed cost and leave Recoverable tax off.", [nameof(IsDeduction)]);
+        }
+
+        if (IsBivac == true && IsDeduction == true)
+        {
+            yield return new ValidationResult(
+                "A BIVAC charge is a cost: it cannot also be a deduction.", [nameof(IsBivac), nameof(IsDeduction)]);
         }
     }
 }

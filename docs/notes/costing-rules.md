@@ -214,6 +214,50 @@ average to (84 × 985 + 10 × 1,000) ÷ 94 = 986.60. The transfer receipt of 39 
 LUB-01 +39 (rows at the frozen 985.00, which the replay reads at the running 986.60), OTW-BR-002 −1 `TRF_LOSS` at
 986.60; the company holds 93 at 986.60, and the average has not moved.
 
+## BIVAC items: first in first out (script 124)
+
+Every item is valued at the company's weighted average, **except the items with "BIVAC Item" ticked**: their pieces
+keep the cost they came in at and leave oldest first, per warehouse.
+
+- **Layers.** Each ledger row that brings pieces of a BIVAC item into a warehouse is a layer
+  (`inventory.FifoLayers`: `QtyIn`, `QtyRemaining`, `UnitCostBase`, `LayerDate`, the ledger row); each row that takes
+  pieces out consumes the oldest layers of **that warehouse** (`inventory.FifoConsumptions`: which layer, how many, at
+  what cost). Kept by `inventory.TR_StockMovements_Fifo` (AFTER INSERT on `inventory.StockMovements`, one application
+  lock per item, `inventory.Fifo.{ItemId}`), under every family that writes the ledger.
+- **The ledger row of an out carries the cost of its pieces** (`UnitCostBase` = the quantity-weighted cost of the layers
+  it consumed, 6 decimals). So for a BIVAC item, Σ `QuantityBase × UnitCostBase` over its ledger rows up to a day is its
+  stock value that day, and the pieces left add up to the same figure.
+- **Reversals.** A cancelled out gives its pieces back to their layers (same cost, same date). A cancelled in removes
+  its layer only while `QtyRemaining = QtyIn`; else 62018. A reversal row copies the cost of the row it reverses.
+- **Transfers.** A dispatch consumes the source's oldest layers and opens layers in the On the way warehouse with the
+  same cost and `LayerDate`; the receipt does the same into the destination. A piece is as old as its first receipt,
+  wherever it stands; a loss consumes it. The company's value does not move, as for any transfer.
+- **Missing pieces never refuse.** When an out asks for more than the layers hold (a family that allows it), the rest
+  goes out at the newest known cost with no layer, and the next receipt into that warehouse covers it first.
+- **The average** of a BIVAC item (`Items.AverageCost`) is Σ `QtyRemaining × UnitCostBase` ÷ Σ `QtyRemaining` over every
+  warehouse (`inventory.fn_Fifo_Average`); `usp_Item_RebuildCosts` leaves it to that function. Last cost and FOB cost
+  are set by receipts as for any item.
+- **A typed cost** (a BIVAC Out line's `CostTyped`, a BIVAC charge's `BivacCostTyped`) changes what the DOCUMENT and the
+  container carry, never the ledger: the ledger row still has the cost of the pieces taken, and `FifoUnitCost` /
+  `BivacFifoCostBase` keep it beside the typed figure. The difference is shown, not booked.
+- **A BIVAC charge** takes one piece from the warehouse named on it (else the container's) when it is posted, and an
+  amount nobody typed becomes that piece's cost. It then enters the container's landed cost as any charge - or, on a
+  received container, as a late charge (`CNTCHARGE`).
+- **What does not reach the layers:** a cost corrected after the receipt (the goods receipt true-up `GRNCOST`, a landed
+  cost adjustment, a late container charge on the BIVAC item's own receipt). Receive BIVAC items by Inventory In at
+  their real cost.
+
+Example: BIV-STK in WH-001, Inventory In of 2 at 100.00 on 01/10, then 1 at 120.00 on 05/10. Average (2 × 100 + 120) ÷ 3
+= 106.67. A BIVAC charge on KTG-2026-0031 takes the oldest piece: 100.00; the stock is 1 at 100 and 1 at 120, value
+220.00, average 110.00. A second charge typed at 130.00 takes the next piece (100.00): the container is charged 130.00,
+the stock gives up 100.00 (difference +30.00, shown on the charge), and 1 piece at 120.00 is left. Cancelling the first
+Inventory In is refused (62018) until both charges are cancelled.
+
+**Stock Valuation** (`reporting.usp_StockValuation_Data`): a BIVAC item is valued from its ledger rows (the figure above),
+any other item at on hand × its average - the stored average for "now", the average replayed from the ledger for a day
+in the past (the Item Balance report's replay). "Last cost" values every item at what it was last received at: the
+latest purchase receipt, else the latest Inventory In, on or before the date; none: its average.
+
 ## Future UI (prompts to write later)
 - Purchase Charge Types page (US-MD-008) — procs ready: `usp_ChargeType_Search/Lookup/Save/SetActive/Delete`, permission `purchase.chargetypes.manage`.
 - Purchase invoice "Charges" tab (draft): charge lines (type, provider, reference, currency, amount, method, manual allocation grid) → `SetCharges`; posted invoice shows FOB / charges / landed per line (Get result set 6).

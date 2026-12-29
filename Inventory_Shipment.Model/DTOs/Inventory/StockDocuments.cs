@@ -228,6 +228,27 @@ public sealed class StockDocumentLineDto
 
     /// <summary>Stock in this item and warehouse right now, so the grid can warn before an Out is posted.</summary>
     public decimal OnHandBase { get; init; }
+
+    /// <summary>(124) A BIVAC item: its pieces leave first in first out, at their own cost, never at the average.</summary>
+    public bool IsBivac { get; init; }
+
+    /// <summary>
+    /// (124) The cost of a BIVAC Out line was typed: the document keeps it, while the stock gives up its oldest pieces at
+    /// what they cost (<see cref="FifoUnitCost"/>). False: the line takes the first in first out cost.
+    /// </summary>
+    public bool CostTyped { get; init; }
+
+    /// <summary>
+    /// (124) A BIVAC item on an Out, per unit of the line: what the pieces it takes cost, first in first out - as they
+    /// stand now on a draft, as they were taken once posted. Null on any other line, and without View item costs.
+    /// </summary>
+    public decimal? FifoUnitCost { get; set; }
+
+    /// <summary>(124) A BIVAC item on a draft Out: the pieces left in the line's warehouse (base units).</summary>
+    public int? FifoAvailableBase { get; init; }
+
+    /// <summary>(124) A BIVAC item on a draft Out: the date of the oldest piece the line would take.</summary>
+    public DateTime? FifoOldestDate { get; init; }
 }
 
 /// <summary>One attachment's metadata. The bytes are fetched separately, by id.</summary>
@@ -290,6 +311,12 @@ public sealed class StockDocumentDto
 
     /// <summary>(94) Null without View item costs.</summary>
     public decimal? TotalCost { get; set; }
+
+    /// <summary>
+    /// (124) The cost of this document's lines may be typed over the first in first out cost: an Out of a type that takes
+    /// BIVAC items only (BIVAC Out).
+    /// </summary>
+    public bool CostTypable { get; init; }
 
     public DateTime? PostedAtUtc { get; init; }
     public string? PostedByName { get; init; }
@@ -358,10 +385,18 @@ public sealed class SaveStockDocumentLineRequest
     /// <summary>
     /// Per unit, base currency. Null on an In = the line's saved cost when Id names a saved line of the same item and unit
     /// and the type's cost is editable, else the item's last cost x packing (its average when it has none or it is 0, else
-    /// 0); always dropped for a reader without View item costs; ignored on an Out, which takes the average.
+    /// 0); always dropped for a reader without View item costs; ignored on an Out, which takes the average - but on a
+    /// BIVAC Out line whose <see cref="CostTyped"/> is true (124): the cost typed over the first in first out cost.
     /// </summary>
     [Range(0, double.MaxValue)]
     public decimal? UnitCost { get; set; }
+
+    /// <summary>
+    /// (124) BIVAC Out only: the line's cost was typed (<see cref="UnitCost"/> is kept). False or absent: the line takes
+    /// the first in first out cost, whatever UnitCost carries. A reader without View item costs sends it back as read: a
+    /// line a colleague priced keeps its typed cost by its <see cref="Id"/>.
+    /// </summary>
+    public bool? CostTyped { get; set; }
 
     [StringLength(300)]
     public string? Notes { get; init; }
@@ -538,4 +573,53 @@ public sealed class ImportCreateStockDocumentsRequest
     /// warehouse gives the same single document either way.
     /// </summary>
     public bool SplitByWarehouse { get; init; }
+}
+
+/* ── first in first out (124) ──────────────────────────────────────────────────────────────── */
+
+/// <summary>A line as it stands on the page, to be told what its pieces would cost first in first out.</summary>
+public sealed class FifoCostLineRequest
+{
+    public int LineNo { get; init; }
+
+    [Range(1, int.MaxValue)]
+    public int ItemId { get; init; }
+
+    [Range(1, int.MaxValue)]
+    public int WarehouseId { get; init; }
+
+    /// <summary>The line's quantity in base units (quantity x packing).</summary>
+    [Range(1, int.MaxValue)]
+    public int QuantityBase { get; init; }
+}
+
+public sealed class FifoCostsRequest
+{
+    [Required, MaxLength(500)]
+    public IReadOnlyList<FifoCostLineRequest> Lines { get; init; } = [];
+}
+
+/// <summary>
+/// What a line's pieces would cost first in first out, now. Lines of the same item and warehouse share the pieces in line
+/// order: the second line starts where the first one ends.
+/// </summary>
+public sealed class FifoCostLineDto
+{
+    public int LineNo { get; init; }
+    public int ItemId { get; init; }
+    public int WarehouseId { get; init; }
+
+    /// <summary>False: the item leaves at the average, nothing else is filled in.</summary>
+    public bool IsBivac { get; init; }
+
+    /// <summary>The pieces left in the warehouse (base units).</summary>
+    public int AvailableBase { get; init; }
+
+    /// <summary>How many of the line's pieces are there for it, after the lines above it.</summary>
+    public int CoveredBase { get; init; }
+
+    /// <summary>Per base unit. Null without View item costs.</summary>
+    public decimal? UnitCostBase { get; set; }
+
+    public DateTime? OldestDate { get; init; }
 }

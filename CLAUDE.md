@@ -46,6 +46,11 @@ deploy/                         Docker stack and server scripts (setup, update, 
      is granted once when it is created, to the roles named in the script, and never re-granted (scripts 64, 75, 90-94).
    - Every INSERT into `inventory.StockMovements` stamps `CreatedBy` with the acting user and never uses OUTPUT without
      INTO (the warehouse access trigger of script 92 reads it; OUTPUT without INTO fails on a table with a trigger).
+   - A BIVAC item (`inventory.Items.IsBivac`) leaves stock first in first out, per warehouse (script 124): the trigger
+     `inventory.TR_StockMovements_Fifo` keeps its pieces (`inventory.FifoLayers` / `FifoConsumptions`) under every ledger
+     INSERT and writes the cost of the pieces taken on the row of an out. A procedure never works that cost out itself;
+     a reversal is written as today (`IsReversal = 1`, the same document, item and warehouse, the opposite quantity):
+     that is how the trigger finds the row whose pieces it gives back.
    - A `CREATE TABLE #x` gives every text column `COLLATE DATABASE_DEFAULT` (script 114): a #table takes the SERVER's
      collation, a restored database keeps its own (testing's came from a PC whose SQL Server is Arabic,
      SQL_Latin1_General_CP1256_CI_AS), and mixing the two fails with Msg 451 / 468 "Cannot resolve collation conflict".

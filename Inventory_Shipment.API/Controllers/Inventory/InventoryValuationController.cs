@@ -8,7 +8,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Inventory_Shipment.API.Controllers.Inventory;
 
 /// <summary>
-/// What the stock is worth: on hand × the item's moving average cost.
+/// What the stock is worth: on hand × the item's moving average cost - now or at the end of a day, for a family, at the
+/// average or the last cost, with or without the BIVAC items (script 124).
 ///
 /// GUARDED BY inventory.items.view, because that is what it is — the item list with its money
 /// shown. Without a warehouse it answers for the company; with one, for that warehouse's shelves
@@ -32,9 +33,9 @@ public sealed class InventoryValuationController : ControllerBase
     [HasPermission(Permissions.Inventory.ValuationView)]
     [ProducesResponseType<InventoryValuationResult>(StatusCodes.Status200OK)]
     public async Task<ActionResult<InventoryValuationResult>> Valuation(
-        [FromQuery] int? warehouseId, CancellationToken cancellationToken)
+        [FromQuery] InventoryValuationQuery query, CancellationToken cancellationToken)
     {
-        var result = await _reports.ValuationAsync(warehouseId, User.GetPermissions(), cancellationToken);
+        var result = await _reports.ValuationAsync(query, User.GetPermissions(), cancellationToken);
         return result.ToActionResult(this);
     }
 
@@ -42,9 +43,9 @@ public sealed class InventoryValuationController : ControllerBase
     [HasPermission(Permissions.Inventory.ValuationView)]
     [Produces(SpreadsheetContentType)]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<IActionResult> Export([FromQuery] int? warehouseId, CancellationToken cancellationToken)
+    public async Task<IActionResult> Export([FromQuery] InventoryValuationQuery query, CancellationToken cancellationToken)
     {
-        var result = await _reports.ExportValuationAsync(warehouseId, User.GetPermissions(), cancellationToken);
+        var result = await _reports.ExportValuationAsync(query, User.GetPermissions(), cancellationToken);
 
         return result.IsSuccess
             ? File(result.Value.Content, SpreadsheetContentType, result.Value.FileName)

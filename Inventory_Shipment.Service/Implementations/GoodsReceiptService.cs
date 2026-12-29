@@ -1044,6 +1044,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
         SqlErrors.GoodsReceiptAttachmentType => new RuleFailure(ErrorType.Validation, exception.Message, "VALIDATION"),
         SqlErrors.GoodsReceiptContainerHasReceipt => new RuleFailure(ErrorType.Conflict, exception.Message, "HAS_GOODS_RECEIPT"),
         SqlErrors.StockDocumentInsufficientStock => new RuleFailure(ErrorType.Conflict, exception.Message, "INSUFFICIENT_STOCK"),
+        SqlErrors.FifoPiecesTaken => new RuleFailure(ErrorType.Conflict, exception.Message, "PIECES_TAKEN"),   // (124)
         >= SqlErrors.ContainerValidation and <= SqlErrors.LogisticsValidation + 999 => FromLogistics(exception),
         >= SqlErrors.PurchaseDocumentValidation and <= SqlErrors.PurchaseDocumentValidation + 999 => FromPurchase(exception),
         _ => new RuleFailure(ErrorType.Validation, exception.Message, "VALIDATION"),

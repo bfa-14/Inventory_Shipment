@@ -104,6 +104,8 @@ public sealed class ContainerChargeRepository : IContainerChargeRepository
         parameters.Add("@PaymentMethodId", request.PaymentMethodId, DbType.Int32);
         parameters.Add("@PaymentAccountId", request.PaymentAccountId, DbType.Int32);
         parameters.Add("@PaymentReference", request.PaymentReference, DbType.String, size: 100);
+        parameters.Add("@Bivac", BivacCostRepository.ToBivacTable(
+            request.Bivac.Select(b => (b.ContainerId, b.WarehouseId, b.CostBase))).AsTableValuedParameter(BivacCostRepository.BivacTypeName));   // (124)
 
         try
         {
@@ -148,6 +150,8 @@ public sealed class ContainerChargeRepository : IContainerChargeRepository
         parameters.Add("@PaymentMethodId", request.PaymentMethodId, DbType.Int32);
         parameters.Add("@PaymentAccountId", request.PaymentAccountId, DbType.Int32);
         parameters.Add("@PaymentReference", request.PaymentReference, DbType.String, size: 100);
+        parameters.Add("@BivacWarehouseId", request.BivacWarehouseId, DbType.Int32);               // (124)
+        parameters.Add("@BivacCostTyped", request.BivacCostTyped, DbType.Boolean);
 
         return ExecuteAsync("logistics.usp_ContainerCharge_Update", parameters, cancellationToken);
     }

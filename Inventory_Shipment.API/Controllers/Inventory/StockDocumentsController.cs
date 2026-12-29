@@ -329,6 +329,19 @@ public sealed class InventoryLookupsController : ControllerBase
         return result.ToActionResult(this);
     }
 
+    /// <summary>
+    /// (124) What the lines of an Out would cost first in first out, as the stock stands now: the BIVAC Out page's proposal
+    /// while lines are typed. Reads only; the cost comes empty without View item costs.
+    /// </summary>
+    [HttpPost("stock/fifo-costs")]
+    [ProducesResponseType<IReadOnlyList<FifoCostLineDto>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<FifoCostLineDto>>> FifoCosts(
+        [FromBody] FifoCostsRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _documents.FifoCostsAsync(request, User.GetUserId(), User.GetPermissions(), cancellationToken);
+        return result.ToActionResult(this);
+    }
+
     /// <summary>Stock in one item and warehouse, in base units — the line grid's On Hand column.</summary>
     [HttpGet("stock/on-hand")]
     [ProducesResponseType(StatusCodes.Status200OK)]

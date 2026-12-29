@@ -29,6 +29,7 @@ public sealed class ChargeTypeRepository : IChargeTypeRepository
         public bool IncludeInLandedCost { get; init; }
         public bool IsRecoverableTax { get; init; }
         public bool IsDeduction { get; init; }
+        public bool IsBivac { get; init; }
         public string? Description { get; init; }
         public bool IsActive { get; init; }
         public int UsageCount { get; init; }
@@ -46,6 +47,7 @@ public sealed class ChargeTypeRepository : IChargeTypeRepository
             IncludeInLandedCost = IncludeInLandedCost,
             IsRecoverableTax = IsRecoverableTax,
             IsDeduction = IsDeduction,
+            IsBivac = IsBivac,
             Description = Description,
             IsActive = IsActive,
             UsageCount = UsageCount,
@@ -100,7 +102,7 @@ public sealed class ChargeTypeRepository : IChargeTypeRepository
     {
         const string sql = """
             SELECT c.Id, c.ChargeCode, c.ChargeName, c.AllocationMethod, c.IncludeInLandedCost, c.IsRecoverableTax,
-                   c.IsDeduction, c.Description, c.IsActive,
+                   c.IsDeduction, c.IsBivac, c.Description, c.IsActive,
                    UsageCount = (SELECT COUNT(*) FROM purchase.PurchaseCharges pc WHERE pc.ChargeTypeId = c.Id),
                    c.CreatedAtUtc, c.UpdatedAtUtc, c.RowVersion
             FROM purchase.ChargeTypes c
@@ -123,6 +125,7 @@ public sealed class ChargeTypeRepository : IChargeTypeRepository
         parameters.Add("@IncludeInLandedCost", request.IncludeInLandedCost, DbType.Boolean);
         parameters.Add("@IsRecoverableTax", request.IsRecoverableTax, DbType.Boolean);
         parameters.Add("@IsDeduction", request.IsDeduction, DbType.Boolean);
+        parameters.Add("@IsBivac", request.IsBivac, DbType.Boolean);   // (124)
         parameters.Add("@Description", request.Description, DbType.String, size: 500);
         parameters.Add("@IsActive", request.IsActive, DbType.Boolean);
         parameters.Add("@RowVersion", ToRowVersion(request.RowVersion), DbType.Binary, size: 8);

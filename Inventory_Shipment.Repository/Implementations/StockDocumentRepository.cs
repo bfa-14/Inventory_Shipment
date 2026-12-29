@@ -99,6 +99,58 @@ public sealed class StockDocumentRepository : IStockDocumentRepository
             cancellationToken: cancellationToken)) ?? 0m;
     }
 
+    /// <summary>
+    /// inventory.usp_Fifo_Costs (124): what each line's pieces would cost first in first out, as the stock stands now.
+    /// Nothing is reserved: the posting takes the pieces that are oldest then.
+    /// </summary>
+    public async Task<IReadOnlyList<FifoCostLineDto>> FifoCostsAsync(
+        IReadOnlyList<FifoCostLineRequest> lines, CancellationToken cancellationToken = default)
+    {
+        var table = new DataTable();
+        table.Columns.Add("LineNumber", typeof(int));
+        table.Columns.Add("ItemId", typeof(int));
+        table.Columns.Add("WarehouseId", typeof(int));
+        table.Columns.Add("QuantityBase", typeof(int));
+        var lineNumber = 1;
+        foreach (var line in lines)
+        {
+            table.Rows.Add(lineNumber++, line.ItemId, line.WarehouseId, line.QuantityBase);
+        }
+
+        var parameters = new DynamicParameters();
+        parameters.Add("Lines", table.AsTableValuedParameter("inventory.tvp_FifoLine"));
+
+        await using var connection = _connectionFactory.Create();
+        var rows = (await connection.QueryAsync<FifoCostRow>(new CommandDefinition(
+            "inventory.usp_Fifo_Costs", parameters,
+            commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken))).AsList();
+
+        // The procedure numbers the lines by their position; the page gets its own line numbers back.
+        return rows.Select(r => new FifoCostLineDto
+        {
+            LineNo = r.LineNumber >= 1 && r.LineNumber <= lines.Count ? lines[r.LineNumber - 1].LineNo : r.LineNumber,
+            ItemId = r.ItemId,
+            WarehouseId = r.WarehouseId,
+            IsBivac = r.IsBivac,
+            AvailableBase = r.AvailableBase ?? 0,
+            CoveredBase = r.CoveredBase ?? 0,
+            UnitCostBase = r.UnitCostBase,
+            OldestDate = r.OldestDate,
+        }).ToList();
+    }
+
+    private sealed class FifoCostRow
+    {
+        public int LineNumber { get; init; }
+        public int ItemId { get; init; }
+        public int WarehouseId { get; init; }
+        public bool IsBivac { get; init; }
+        public int? AvailableBase { get; init; }
+        public int? CoveredBase { get; init; }
+        public decimal? UnitCostBase { get; init; }
+        public DateTime? OldestDate { get; init; }
+    }
+
     /* ── reading documents ────────────────────────────────────────────────────────────────────── */
 
     /// <summary>The list row exactly as the procedure returns it, before the status becomes a word.</summary>
@@ -222,6 +274,7 @@ public sealed class StockDocumentRepository : IStockDocumentRepository
         public int TotalItems { get; init; }
         public decimal TotalQuantity { get; init; }
         public decimal TotalCost { get; init; }
+        public bool CostTypable { get; init; }
         public DateTime? PostedAtUtc { get; init; }
         public string? PostedByName { get; init; }
         public DateTime? CancelledAtUtc { get; init; }
@@ -263,6 +316,11 @@ public sealed class StockDocumentRepository : IStockDocumentRepository
         public decimal LineTotal { get; init; }
         public string? Notes { get; init; }
         public decimal OnHandBase { get; init; }
+        public bool IsBivac { get; init; }
+        public bool CostTyped { get; init; }
+        public decimal? FifoUnitCost { get; init; }
+        public int? FifoAvailableBase { get; init; }
+        public DateTime? FifoOldestDate { get; init; }
 
         public StockDocumentLineDto ToDto() => new()
         {
@@ -286,6 +344,11 @@ public sealed class StockDocumentRepository : IStockDocumentRepository
             LineTotal = LineTotal,
             Notes = Notes,
             OnHandBase = OnHandBase,
+            IsBivac = IsBivac,
+            CostTyped = CostTyped,
+            FifoUnitCost = FifoUnitCost,
+            FifoAvailableBase = FifoAvailableBase,
+            FifoOldestDate = FifoOldestDate,
         };
     }
 
@@ -338,6 +401,7 @@ public sealed class StockDocumentRepository : IStockDocumentRepository
             TotalItems = header.TotalItems,
             TotalQuantity = header.TotalQuantity,
             TotalCost = header.TotalCost,
+            CostTypable = header.CostTypable,
             PostedAtUtc = header.PostedAtUtc,
             PostedByName = header.PostedByName,
             CancelledAtUtc = header.CancelledAtUtc,

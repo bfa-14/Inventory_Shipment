@@ -107,6 +107,7 @@ public static class ItemCosts
         {
             line.UnitCost = null;
             line.LineTotal = null;
+            line.FifoUnitCost = null;      // (124) what the pieces cost is an item cost too; CostTyped (a flag) stays
         }
 
         return document;

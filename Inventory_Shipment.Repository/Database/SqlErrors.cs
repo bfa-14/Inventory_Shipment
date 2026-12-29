@@ -327,6 +327,12 @@ public static class SqlErrors
     public const int EmailSettingsValidation = 65025;
 
     // ----- 66xxx: inventory - shortage planning documents -----
+    /// <summary>
+    /// (124) Cancelling a document that brought pieces of a BIVAC item in, when some of those pieces were already taken out
+    /// (first in first out): what took them is cancelled first.
+    /// </summary>
+    public const int FifoPiecesTaken = 62018;
+
     public const int ShortageDocumentValidation = 66000;
     public const int ShortageDocumentConcurrency = 66004;
     public const int ShortageDocumentNotDraft = 66005;

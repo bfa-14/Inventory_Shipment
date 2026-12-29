@@ -9,10 +9,10 @@ public interface ICostingReportService
 {
     /// <summary>Needs inventory.items.view: a valuation is the item list with its money shown.</summary>
     Task<Result<InventoryValuationResult>> ValuationAsync(
-        int? warehouseId, IReadOnlySet<string> permissions, CancellationToken cancellationToken = default);
+        InventoryValuationQuery query, IReadOnlySet<string> permissions, CancellationToken cancellationToken = default);
 
     Task<Result<(byte[] Content, string FileName)>> ExportValuationAsync(
-        int? warehouseId, IReadOnlySet<string> permissions, CancellationToken cancellationToken = default);
+        InventoryValuationQuery query, IReadOnlySet<string> permissions, CancellationToken cancellationToken = default);
 
     /// <summary>Needs sales.profit.view.</summary>
     Task<Result<IReadOnlyList<SalesProfitRowDto>>> SalesProfitAsync(

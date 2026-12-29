@@ -3,14 +3,9 @@ using Inventory_Shipment.Model.DTOs.Logistics;
 
 namespace Inventory_Shipment.Service.Interfaces;
 
-/// <summary>Script 97: a BIVAC item's cost per port, and the BIVAC items a charge on some containers may name.</summary>
+/// <summary>(97, 124) The BIVAC items a BIVAC charge may name and, once one is chosen, the piece each container would take.</summary>
 public interface IBivacCostService
 {
-    Task<Result<IReadOnlyList<ItemBivacPortCostDto>>> GetPortCostsAsync(int itemId, CancellationToken cancellationToken = default);
-
-    Task<Result<IReadOnlyList<ItemBivacPortCostDto>>> SetPortCostsAsync(
-        int itemId, SetItemBivacPortCostsRequest request, int userId, CancellationToken cancellationToken = default);
-
     Task<Result<BivacChargeOptionsDto>> GetChargeOptionsAsync(
-        IReadOnlyCollection<int> containerIds, CancellationToken cancellationToken = default);
+        BivacChargeOptionsRequest request, CancellationToken cancellationToken = default);
 }

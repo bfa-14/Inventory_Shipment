@@ -59,6 +59,27 @@ public sealed class StockDocumentService : IStockDocumentService
 
     /* ── reading ──────────────────────────────────────────────────────────────────────────────── */
 
+    public async Task<Result<IReadOnlyList<FifoCostLineDto>>> FifoCostsAsync(
+        FifoCostsRequest request, int userId, IReadOnlySet<string> permissions, CancellationToken cancellationToken = default)
+    {
+        if (request.Lines.Count == 0)
+        {
+            return Result<IReadOnlyList<FifoCostLineDto>>.Success([]);
+        }
+
+        var rows = await _documents.FifoCostsAsync(request.Lines, cancellationToken);
+        permissions = await ItemCosts.ConfirmedAsync(permissions, userId, _users, cancellationToken);
+        if (!ItemCosts.Sees(permissions))
+        {
+            foreach (var row in rows)
+            {
+                row.UnitCostBase = null;
+            }
+        }
+
+        return Result<IReadOnlyList<FifoCostLineDto>>.Success(rows);
+    }
+
     public async Task<Result<PagedResult<StockDocumentListDto>>> SearchAsync(
         StockDocumentQuery query, IReadOnlySet<string> permissions, CancellationToken cancellationToken = default)
     {
@@ -154,6 +175,10 @@ public sealed class StockDocumentService : IStockDocumentService
         if (string.Equals(request.DocumentTypeCode, StockDocumentTypes.In, StringComparison.OrdinalIgnoreCase))
         {
             ApplyLineCosts(request, existing, ItemCosts.Sees(permissions), await PriceEditableAsync(request.DocumentTypeCode, cancellationToken));
+        }
+        else
+        {
+            ApplyOutLineCosts(request, existing, ItemCosts.Sees(permissions));
         }
 
         int savedId;
@@ -709,6 +734,35 @@ public sealed class StockDocumentService : IStockDocumentService
         }
     }
 
+    /// <summary>
+    /// (124) WHO PRICES AN OUT'S LINE: the database - the average, or for a BIVAC item the cost of its oldest pieces. The
+    /// one cost a request may carry is a BIVAC Out line's TYPED cost (CostTyped true), and usp_StockDocument_Save takes any
+    /// cost it is sent on such a line as typed, so every other line goes without one, whatever the page sent. A reader who
+    /// may not see item costs types none: a line keeps a colleague's typed cost when its id names a saved line of the same
+    /// item and unit whose cost was typed and the page sends it back as typed; any other line goes first in first out.
+    /// </summary>
+    private static void ApplyOutLineCosts(SaveStockDocumentRequest request, StockDocumentDto? stored, bool seesCosts)
+    {
+        foreach (var line in request.Lines)
+        {
+            if (line.CostTyped != true)
+            {
+                line.UnitCost = null;
+                continue;
+            }
+
+            if (seesCosts && line.UnitCost is not null)
+            {
+                continue;
+            }
+
+            line.UnitCost = line.Id is { } id
+                && stored?.Lines.FirstOrDefault(s => s.Id == id && s.ItemId == line.ItemId && s.ItemUnitId == line.ItemUnitId && s.CostTyped) is { } saved
+                ? saved.UnitCost
+                : null;
+        }
+    }
+
     /// <summary>(94) The type's "Price / cost editable" (Configuration › Document Types); a type not found keeps today's rule (editable).</summary>
     private async Task<bool> PriceEditableAsync(string documentTypeCode, CancellationToken cancellationToken)
     {
@@ -856,6 +910,7 @@ public sealed class StockDocumentService : IStockDocumentService
         SqlErrors.StockDocumentNotDraft => new RuleFailure(ErrorType.Conflict, exception.Message, "NOT_DRAFT"),
         SqlErrors.StockDocumentNotFound => new RuleFailure(ErrorType.NotFound, exception.Message, "NOT_FOUND"),
         SqlErrors.StockDocumentInsufficientStock => new RuleFailure(ErrorType.Conflict, exception.Message, "INSUFFICIENT_STOCK"),
+        SqlErrors.FifoPiecesTaken => new RuleFailure(ErrorType.Conflict, exception.Message, "PIECES_TAKEN"),   // (124)
         SqlErrors.StockDocumentMasterInactive => new RuleFailure(ErrorType.Validation, exception.Message, "MASTER_INACTIVE"),
         SqlErrors.StockDocumentNoLines => new RuleFailure(ErrorType.Validation, exception.Message, "NO_LINES"),
         SqlErrors.StockDocumentInvalidStatus => new RuleFailure(ErrorType.Conflict, exception.Message, "INVALID_STATUS"),

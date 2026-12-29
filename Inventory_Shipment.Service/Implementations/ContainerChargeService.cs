@@ -5,6 +5,7 @@ using Inventory_Shipment.Model.Security;
 using Inventory_Shipment.Repository.Exceptions;
 using Inventory_Shipment.Repository.Interfaces;
 using Inventory_Shipment.Service.Interfaces;
+using Inventory_Shipment.Service.Security;
 using Microsoft.Extensions.Logging;
 using static Inventory_Shipment.Service.Implementations.LogisticsRuleFailures;
 
@@ -18,11 +19,14 @@ public sealed class ContainerChargeService : IContainerChargeService
     private const int ExportPageSize = 200;
 
     private readonly IContainerChargeRepository _charges;
+    private readonly IWarehouseAccessService _access;
     private readonly ILogger<ContainerChargeService> _logger;
 
-    public ContainerChargeService(IContainerChargeRepository charges, ILogger<ContainerChargeService> logger)
+    public ContainerChargeService(
+        IContainerChargeRepository charges, IWarehouseAccessService access, ILogger<ContainerChargeService> logger)
     {
         _charges = charges;
+        _access = access;
         _logger = logger;
     }
 
@@ -75,6 +79,13 @@ public sealed class ContainerChargeService : IContainerChargeService
             return Forbidden<IReadOnlyList<ContainerChargeGroupMemberDto>>(Permissions.Containers.ChargesCreate);
         }
 
+        // (124, 92) A WAREHOUSE NAMED FOR A BIVAC PIECE MUST BE THE USER'S: said now, before anything is created. A charge
+        // that names none takes the container's own, and whoever posts it is checked then (the ledger's trigger).
+        if (await _access.RefusalAsync(userId, request.Bivac.Select(b => b.WarehouseId), cancellationToken) is { } refusal)
+        {
+            return WarehouseAccess.Failure<IReadOnlyList<ContainerChargeGroupMemberDto>>(refusal);
+        }
+
         IReadOnlyList<ContainerChargeGroupMemberDto> created;
         try
         {
@@ -89,11 +100,20 @@ public sealed class ContainerChargeService : IContainerChargeService
         return Result<IReadOnlyList<ContainerChargeGroupMemberDto>>.Success(created);
     }
 
-    public Task<Result<ContainerChargeDto>> UpdateAsync(
+    public async Task<Result<ContainerChargeDto>> UpdateAsync(
         int id, UpdateContainerChargeRequest request, int userId, IReadOnlySet<string> permissions,
         CancellationToken cancellationToken = default)
-        => ChangeAsync(id, Permissions.Containers.ChargesCreate, permissions, userId, "updated", cancellationToken,
+    {
+        // (124, 92) The warehouse named for a BIVAC piece must be the user's (as on Create).
+        if (permissions.Contains(Permissions.Containers.ChargesCreate)
+            && await _access.RefusalAsync(userId, [request.BivacWarehouseId], cancellationToken) is { } refusal)
+        {
+            return WarehouseAccess.Failure<ContainerChargeDto>(refusal);
+        }
+
+        return await ChangeAsync(id, Permissions.Containers.ChargesCreate, permissions, userId, "updated", cancellationToken,
             () => _charges.UpdateAsync(id, request, userId, cancellationToken));
+    }
 
     public Task<Result<ContainerChargeDto>> PostAsync(
         int id, ChargeActionRequest request, int userId, IReadOnlySet<string> permissions,

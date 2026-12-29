@@ -25,6 +25,10 @@ public interface IStockDocumentRepository
     /// <summary>Stock in one item and warehouse right now, in base units. Signed: it can be negative only if the ledger was forced.</summary>
     Task<decimal> GetOnHandAsync(int itemId, int warehouseId, CancellationToken cancellationToken = default);
 
+    /// <summary>inventory.usp_Fifo_Costs (124): what each line's pieces would cost first in first out, now.</summary>
+    Task<IReadOnlyList<FifoCostLineDto>> FifoCostsAsync(
+        IReadOnlyList<FifoCostLineRequest> lines, CancellationToken cancellationToken = default);
+
     Task<(IReadOnlyList<StockDocumentListDto> Items, int TotalCount)> SearchAsync(
         StockDocumentQuery query, CancellationToken cancellationToken = default);
 

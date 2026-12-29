@@ -196,6 +196,7 @@ hidden from the menu unless Show Shipments, Movements and Tracking is ticked, Ne
 *Updated on 24 November 2026 for **a shortage plan in the base unit** (script 122, the owner: "In shortage in line grid (required qty) must be in base unit also", "In purchase order and shortage must calc as base unit"): a plan's **Required Qty is in the item's base unit** (pcs), like every other figure of its line - it was in the purchase unit (a box, a container); it starts at the shortage itself, the line's **Containers = Required Qty ÷ PC per container** (360 pcs ÷ 180 = 2.00), and the **purchase order made from the plan has its lines in the base unit** (360 PC). The plans already saved, draft and posted, were brought to it once: Required Qty × the packing they were saved with, so their pieces, containers and totals did not move; and a line added by hand to a **purchase order** ("+ Add Item", the quick search) starts in the item's base unit too - it started in the purchase unit, which an invoice or a return typed by hand keeps; the user may still choose another unit on the line (glossary "Shortage").*
 *Updated on 25 November 2026 for **the shortage plan on the Container Report** (script 123, the owner: "Container report: show related shortage description"): the Container Report has a **SHORTAGE** column after PO N° - the description of the shortage plan the row's purchase order was created from, its number under it, a link to the plan; empty for an order typed by hand. The Excel export has "SHORTAGE N°" and "SHORTAGE DESCRIPTION" (4.19).*
 *Updated on 25 November 2026 for **the Container Report's status on the road** (reported: "container status inland transport, its status is wrong: At Port"): a container that reached the port keeps the status At Port while its inland leg runs (a status never goes back), so the report said "At Port" beside "Dar es Salaam → Lubumbashi"; the report's STATUS now reads **In Transit** for such a row (a road leg in progress), on screen and in Excel. The stored status and the Containers list are unchanged; no script (4.19).*
+*Updated on 29 December 2026 for **BIVAC items first in first out, and Stock Valuation to a date** (script 124, prompt 54, the owner: "In bivac out enable to enter the cost and warehouse, and works as first in first out according to inventory in. Remove the idea of bivac cost per port. … Bivac charge type check that it is not hardcoded as type. Stock valuation till specified date, item family, flag to include bivac which is by default excluded. … switch between average cost and last cost."): a **BIVAC item leaves stock first in first out, per warehouse** - each piece at the cost it came in at; every other item keeps the company's average. A **BIVAC Out** proposes that cost on each line and lets it be typed (the document carries the typed cost, the stock gives up its real pieces, the difference is shown). The **BIVAC cost per port is gone**: a BIVAC charge takes the oldest piece of a warehouse - the container's, or one chosen per container - and its cost, which may be typed too. **"BIVAC charge" is a tick on the charge type** (Configuration › Charge Types), no longer the code BIV. **Stock Valuation** has Up to date, Item family, a Cost choice (Average cost / Last cost) and Include BIVAC (off by default); the Dashboard's stock value leaves BIVAC items out too (glossary, 3.3, 4.9, 4.18, 4.22, 4.25, 5.2, 5.4, 6.1; `docs/notes/costing-rules.md`, "BIVAC items: first in first out").*
 
 *Updated on 30 October 2026 for **the Container Report** (script 100, prompt 52): Reports › Container Report is the
 purchasing team's tracking sheet worked out by the system - every container line and every approved order line still to
@@ -412,7 +413,10 @@ without seeing costs, and View Stock Valuation for those who must see no value a
 | **Forwarder / transporter / shipping line / carrier** | Parties (Master Data › Parties) used on containers and movements. |
 | **Transshipment** | Moving a container to another vessel at an intermediate port. |
 | **FERI** | Electronic cargo tracking note required for DRC imports (a container field). |
-| **BIVAC Out** | Inventory › BIVAC Out (script 66, document type `BIV_OUT`, numbers like `BIV-BR-002-000001`): units of **BIVAC items** (items with "BIVAC Item" ticked in Item Definition) taken out of stock at average cost, like an Inventory Out, with its own list and permissions. The user chooses the item (model) and a quantity; other items are refused. No link to a shipment: the BIVAC certificate or container number goes in Reference No. Not the BIVAC fee, which is the charge type `BIV` "BIVAC / Inspection". |
+| **BIVAC Out** | Inventory › BIVAC Out (script 66, document type `BIV_OUT`, numbers like `BIV-BR-002-000001`): units of **BIVAC items** (items with "BIVAC Item" ticked in Item Definition) taken out of stock **first in first out** (script 124: the oldest pieces of the line's warehouse, at the cost they came in at; before, at the average cost), with its own list and permissions. The user chooses the item (model), the warehouse and a quantity, and may type the cost instead; other items are refused. No link to a shipment: the BIVAC certificate or container number goes in Reference No. Not the BIVAC fee, which is a charge of a type ticked "BIVAC charge" (`BIV` "BIVAC / Inspection"). |
+| **First in first out (BIVAC items)** | Script 124: an item with "BIVAC Item" ticked keeps each piece at the cost it came in at (a **layer**: pieces, cost, date, warehouse) and gives them up oldest first, **per warehouse**. Every way out follows it (BIVAC Out, a BIVAC charge, a transfer, a cancel), and the stock ledger's row of an out carries the cost of the pieces it took. Every other item keeps the company's weighted average. The item's average cost is then the average of the pieces left. See 4.25. |
+| **Typed cost (BIVAC)** | A cost typed on a BIVAC Out line or on a BIVAC charge instead of the first in first out one: the document (and the container) carry it, the stock still gives up its real pieces at their real cost, and the **difference** is shown on the document - not booked anywhere. Clearing it goes back to first in first out. |
+| **BIVAC charge (charge type)** | A charge type with "BIVAC charge" ticked (Configuration › Charge Types; script 124, the type `BIV` ticked once): its charges name a BIVAC item and take one piece of it out of a warehouse. The tick decides, never the code; a deduction cannot be one; it cannot change once charges use the type (68005). |
 | **Shortage** | Inventory › Shortages (script 25, `fn_Shortage_Live`, last changed by script 85: Expected Monthly Sales is the busiest month): what is missing per item and warehouse (and the warehouses under it) compared with what is on the way. **Transit** = pieces loaded in containers that left the supplier (In Transit, At Port, Cleared) and are not received. **Outstanding order** = what approved orders still bring (ordered − received − settled short, never below 0; no order closes since script 77), plus posted invoices without an order not received yet, minus Transit, never below 0. The item's "On order (still to come)" (Item Definition › Purchase orders) counts the orders' part only, before Transit is taken off: the invoices without an order are not on its list. The Dashboard's "On the way" adds the three parts (script 72). **Transfers in** (script 90) = goods on the way to the warehouse by transfer orders: added to the stock, as Transit is. |
 | **Transfer order / TRO** | Inventory › Transfer Orders (script 90, `TRO-BR-003-000012`): stock moved from one warehouse (From) to another (To), both at the bottom of the tree, of any branch. The warehouses are the order's, not its lines'. Lines: item, unit, Ordered. Stored Draft, Waiting for approval, Released or Cancelled; a released order is shown Released, Partly dispatched, Dispatched, Partly received, Closed or Received from its counters. The order moves no stock: its dispatches and receipts do, without changing any cost (4.13). |
 | **Dispatch / TRD** | "Dispatch…" on a released transfer order (`TRD-BR-003-000004`, numbered at posting by the source branch): pieces leave From for the On the way warehouse of the destination branch, with a required ETA. Several partial dispatches per order. Printed as a dispatch note (no costs). |
@@ -511,7 +515,8 @@ Each list has its own permission, for example `masterdata.movementtypes.manage`.
   Since script 94 an In line saved without a cost takes the item's last cost, else its average, per unit of the line
   (it took 0): a line of a user who may not see item costs, of a type whose "Price / cost editable" is off, or of an
   import row without a cost; a typed cost, 0 included, is stored as typed. An Out always takes the average (4.17).
-- **BIVAC Out:** an Inventory Out of BIVAC items only, with its own list, numbers and permissions (see 4.9).
+- **BIVAC Out:** an Inventory Out of BIVAC items only, with its own list, numbers and permissions (see 4.9). Since
+  script 124 its lines leave **first in first out** from their warehouse, and a line's cost may be typed (4.25).
 - **Transfer Orders** (script 90): stock moved from one warehouse to another, of any branch, without changing its
   cost. A dispatch (TRD) takes it out of From onto the destination branch's On the way warehouse, a transfer receipt
   (TRR) puts it into To; partial postings, losses, Nothing more will be sent, Cancel order, Reverse, Dispatch and
@@ -527,7 +532,9 @@ Each list has its own permission, for example `masterdata.movementtypes.manage`.
   order, and on a draft "Fill to Max…" and "Add items below Min…" top its destination up (see 4.14). Levels reserve
   nothing and move no stock.
 - **Stock Valuation:** stock × average cost per item and warehouse; the export calls it "Total Cost". Its warehouse
-  filter also offers the On the way warehouses (script 90).
+  filter also offers the On the way warehouses (script 90). Since script 124: **Up to date** (what the stock was worth
+  at the end of a day), **Item family**, **Cost** (Average cost / Last cost) and **Include BIVAC** (off: BIVAC items are
+  left out), on the page and in its Excel export (4.25 rules 15-19).
 - **Shortages:** see the glossary.
 - **Stock ledger:** `inventory.StockMovements` (DocumentFamily, DocumentTypeCode, DocumentNumber). Goods receipts
   write family Purchase, type `GRN`, the receipt's number; the item's stock statement shows them with their source,
@@ -1576,8 +1583,10 @@ Marks: **[Implemented]** built and verified · **[Decided – prompt NN]** writt
   cost at all. A cost typed on a line is stored as typed, 0 included; changing a line's unit scales its cost by the
   packing (a Box of 12 costs twelve pieces: it kept the cost of one). **[Implemented – script 94]**
 - **BIVAC Out** (Inventory › BIVAC Out, document type `BIV_OUT`): **[Implemented – script 66]**
-  - The units really leave stock at the average cost, like an Inventory Out: refused when the stock is short
-    (62007); cancelling needs a reason and reverses the movements.
+  - The units really leave stock, like an Inventory Out: refused when the stock is short (62007); cancelling needs a
+    reason and reverses the movements. **Since script 124 they leave first in first out** - the oldest pieces of the
+    line's warehouse, at the cost they came in at - and the line's cost may be typed (4.25); before, at the average
+    cost.
   - Its own list, numbers (`BIV-BR-002-000001`, given at the first save) and permissions
     (`inventory.bivacout.*`). No reason is required.
   - **Every line must be a BIVAC item** (an item with "BIVAC Item" ticked). The rule belongs to the document type
@@ -2848,22 +2857,21 @@ line; every other permission and grant. No table, column, type, view or error nu
    Apply to other containers and one import group share it; a charge without a reference is never refused. The import
    refuses such rows too (a reference already entered, or the same provider + reference split over two groups).
 
-**BIVAC charges (script 97)**
-5. **A BIVAC item has a cost per port** (`inventory.ItemBivacPortCosts`, base currency, 0 or more, each port once), kept on
-   Item Definition's card "BIVAC cost per port" (Edit Items) for items with BIVAC Item ticked: "Only a BIVAC item has a cost
-   per port: tick BIVAC Item and save the item first." (56000).
-6. **A BIVAC / Inspection charge (type BIV) names its BIVAC item**: Add charge asks "Which BIVAC?" (the active BIVAC items,
-   from `usp_ContainerCharge_BivacOptions`), and each container's charge is that item's cost at the container's port (its
-   port of destination, else its final destination, else its port of loading): no amount, currency or split is typed.
-   Refused: "A BIVAC charge names its BIVAC: choose which BIVAC item …", "Only a BIVAC / Inspection charge names a BIVAC
-   item.", "{item} has no BIVAC cost for {port}: set it on Item Definition (BIVAC cost per port)." Apply to other
-   containers takes each target's port cost.
-7. **Posting the charge posts a BIVAC Out** of 1 pc of the item from the container's warehouse, Reference No. = the
-   container, at the average cost (`usp_ContainerCharge_PostBivacOut`); without stock the post is refused with the BIVAC
-   Out's own sentence (62007, nothing posted). **Cancelling the charge cancels its BIVAC Out**; the BIVAC Out alone cannot
-   be cancelled: "This BIVAC Out was made by the BIVAC charge of container {ref}: cancel that charge instead …" (62010).
-   The charge drawer shows its BIVAC item and BIVAC Out. The charge import refuses BIV rows ("A BIVAC charge is entered
-   with Add charge…").
+**BIVAC charges (script 97; rewritten by script 124, see 4.25)**
+5. ~~A BIVAC item has a cost per port.~~ **Gone (script 124)**: the card "BIVAC cost per port", its API and its
+   refusals are removed; `inventory.ItemBivacPortCosts` stays in the database, unread. A BIVAC charge costs what its
+   piece cost, first in first out, or a typed cost (4.25 rules 9-13).
+6. **A BIVAC charge names its BIVAC item**: Add charge asks "Which BIVAC?" (the active BIVAC items, with their pieces in
+   stock). Whether a charge is one is the charge type's "BIVAC charge" tick (4.25 rule 14), no longer the code BIV.
+   Refused: "A BIVAC charge names its BIVAC: choose which BIVAC item …", "Only a charge type ticked BIVAC charge names a
+   BIVAC item (Configuration > Charge Types).", "The BIVAC item is not an active item with BIVAC Item ticked."
+7. **Posting the charge posts a BIVAC Out** of 1 pc of the item, Reference No. = the container
+   (`usp_ContainerCharge_PostBivacOut`), from the warehouse named on the charge, else the container's; without a piece
+   there the post is refused (62007, nothing posted). **Cancelling the charge cancels its BIVAC Out**, which gives the
+   piece back at its own cost; the BIVAC Out alone cannot be cancelled: "This BIVAC Out was made by the BIVAC charge of
+   container {ref}: cancel that charge instead …" (62010). The charge drawer shows its BIVAC item, its BIVAC Out, where
+   the piece was taken from and its cost. The charge import refuses the rows of a BIVAC charge type ("A BIVAC charge is
+   entered with Add charge…: it names the BIVAC item and the warehouse its piece is taken from.").
 
 **Lead time per item (script 98)**
 8. **Item Definition's lead time is in months** (`inventory.Items.LeadTimeMonths`, one decimal, 0 to 60). The days typed
@@ -2988,7 +2996,9 @@ Reports › Item Balance by Warehouse, for month-end: stock quantities and value
    a receipt at its cost, every issue and both legs of a transfer at the average then, a cost adjustment spread over the
    stock on hand, the average kept while the stock is at or below zero and set by the first receipt that brings it back.
    No period-end snapshot. Opening = the quantity at the average of Date From; Closing = the quantity at the average of
-   Date To, so the closings of every warehouse add up to the company's stock value. **Average cost change** is the rest
+   Date To, so the closings of every warehouse add up to the company's stock value. **A BIVAC item (script 124) is
+   replayed by its rows' own costs** - each in at its cost, each out at the cost of the pieces it took (first in first
+   out) - so its closing is what its pieces left cost. Unlike Stock Valuation, this report always includes BIVAC items. **Average cost change** is the rest
    (receipts into other warehouses, cost adjustments): what makes each row add up. Measured on the local database: the
    closings equal a fresh rebuild of the averages to two cents; the stored `Items.AverageCost` (what Stock Valuation reads)
    can drift from that replay until the rebuild runs (up to 240 USD on one item locally).
@@ -3078,6 +3088,124 @@ the system (`GET api/reports/dispatched-items`, `/export`). Its rows are the Con
    Payments**: the server sends them empty to others. Not in the system, so not on the report: the oil's dollar value
    (the deduction says it once posted), the sheet's "OLIVE" and "ROW IN CARGO TRACKING".
 
+### 4.25 BIVAC items first in first out, and Stock Valuation to a date **[Implemented – script 124, prompt 54]**
+
+BIVAC items are bought in lots at different prices and used one per container. At the company's average cost every
+container was charged the same blended figure, and the cost per port of script 97 was a price list kept by hand beside
+the stock. Now the stock itself says what a BIVAC cost: each piece keeps the cost it came in at, and the oldest leaves
+first. The owner chose every recommended option (below, "The choices").
+
+**The rule**
+1. **A BIVAC item** (Item Definition, "BIVAC Item") **leaves stock first in first out, per warehouse.** Each piece that
+   comes in is a layer (`inventory.FifoLayers`: pieces, cost per piece, the date they came in, the warehouse); each
+   piece that leaves takes the oldest pieces of **its own warehouse** (`inventory.FifoConsumptions`). Every other item
+   keeps the company's weighted average: nothing changes for them.
+2. **One trigger under every document** (`inventory.TR_StockMovements_Fifo`, AFTER INSERT on the stock ledger, after the
+   warehouse access trigger of script 92): no posting procedure of another family was re-created, and a family added
+   later follows the rule by itself. The **ledger row of an out carries the cost of the pieces it took**, so a BIVAC
+   item's value on any date is the sum of its ledger rows.
+   - a cancelled out gives its pieces back to the layers they came from, at their own cost;
+   - a cancelled in takes its pieces away **only while none of them left** - else 62018 (409, `PIECES_TAKEN`): "Cannot
+     cancel: 2 of the 5 pcs of BIV-STK this document brought into WH-001 were already taken out (first in first out).
+     Cancel what took them first.";
+   - a transfer moves the pieces with their cost and their date (a piece is as old as its first receipt);
+   - the trigger **never refuses a posting for missing pieces** (each document's own stock check decides, as before):
+     what is not there leaves at the newest known cost, and the next receipt covers it.
+3. **The item's average cost** is the average of the pieces left, in every warehouse (`inventory.fn_Fifo_Average`;
+   none left: the newest piece's cost). Item Definition shows it as before; ticking or unticking "BIVAC Item" rebuilds
+   the item's pieces or its average (`usp_Item_Update`). Item Definition's BIVAC tooltip says what the tick does, and a
+   BIVAC item reads "leaves stock first in first out".
+4. **At the release** (`inventory.usp_Fifo_Rebuild`, once per database, step `124.FifoLayers`) every BIVAC item's pieces
+   are worked out from its stock history, cancelled documents left out: the ledger rows that took BIVAC pieces out get
+   the cost of those pieces, the documents keep the figures they were posted with. **The BIVAC stock value is restated
+   once**: it was pieces × the average, it is now what the pieces left really cost.
+
+**BIVAC Out**
+5. **The cost is proposed, first in first out, and may be typed.** Each line shows what the oldest pieces of its
+   warehouse cost for its quantity (`POST api/inventory/stock/fifo-costs`, asked as the line is typed; lines of the same
+   item and warehouse take the pieces one after the other; 3 pcs over layers of 100, 120, 120 = 113.33 each). Under the
+   field: "First in first out" - or, when the warehouse has none, "No piece left in {warehouse}" in red (the post is
+   refused, 62007).
+6. **A typed cost** (`StockDocumentLines.CostTyped`) is the document's: its total and the BIVAC Out's line carry it.
+   The stock still gives up the real pieces at their real cost (`FifoUnitCost` keeps it), and the **difference is
+   shown** - "difference +30.00" under the line's Total Cost, and for the document "Typed 150.00 · first in first out
+   120.00 · difference +30.00. The stock gives up its real pieces: the difference is shown here, not booked." "Use
+   first in first out" (or clearing the field) goes back. A cost not typed is set again from the pieces at posting.
+7. **The warehouse** is the line's, as on every stock document: the pieces come from there.
+8. **Without View item costs** (4.17) the page shows no cost, no difference and asks no proposal; the line goes back as
+   it was read (a colleague's typed cost stays, by the line's id; a new line goes first in first out), with the note
+   "You may not see item costs: each line leaves at what its oldest pieces cost (first in first out), or at the cost a
+   colleague typed."
+
+**BIVAC charges** (replaces 4.18 rule 5)
+9. **Add charge** with a BIVAC charge type: "Which BIVAC?" (each item with its pieces in stock), then **one row per
+   container** - its **Warehouse** (empty: the container's own; any active warehouse at the bottom of the tree the user
+   may use) and its **Cost (USD)**: empty = first in first out, the placeholder showing the piece it would take
+   ("Oldest piece: 100.00 (12/10/2026)"), or typed ("Typed · first in first out 100.00 (+20.00)"). **Each container
+   takes the next oldest piece**: three containers on WH-001 with pieces at 100, 100, 120 are charged 100, 100 and 120
+   (`logistics.usp_ContainerCharge_BivacOptions`, `tvp_ContainerBivac`). The total is their sum; no split is typed.
+10. **A container without a piece** in its warehouse may still be saved as a draft (an orange alert says so: "… they
+    cannot be posted until the BIVAC is received there (Inventory In) or another warehouse is chosen."); its post is
+    refused, and the post preview says it first: "Container KTG-2026-0031: no piece of BIV-STK is left in WH-001 …". A
+    container with no usable warehouse: "Container {ref} has no warehouse to take its BIVAC from (active, at the bottom
+    of the tree): choose the warehouse on the charge, or set the container's warehouse."
+11. **Posting takes the piece first** (the BIVAC Out of 4.18 rule 7, from the charge's warehouse), and **an amount nobody
+    typed becomes what that piece really cost** - a draft proposed at 100 whose piece went elsewhere meanwhile is posted
+    at the next piece's cost. A typed amount stays; `ContainerCharges.BivacFifoCostBase` keeps the piece's cost beside
+    it, and the drawer shows "Cost: Typed · first in first out 80.00 (difference +15.00)". The post confirmation says it:
+    "Post this charge? It takes 1 pc of its BIVAC out of WH-001 (the oldest piece) and is posted at 95.00 USD."
+12. **A draft may change** its warehouse and its cost (typed, or back to first in first out) in the charge drawer. A
+    warehouse the user may not use is refused with script 92's sentence (50010). **A BIVAC charge is in the base
+    currency**: what a piece cost is in it. Apply to other containers gives each target its own next piece.
+13. **Paid cash or on account** as any charge (script 113): a cash BIVAC charge makes its payment at the amount it was
+    posted at.
+
+**Charge types**
+14. **"BIVAC charge" is a tick** (`purchase.ChargeTypes.IsBivac`; Configuration › Charge Types, a column and a switch
+    "BIVAC charge"): the type `BIV` and any type already used by BIVAC charges were ticked once (step
+    `124.BivacChargeType`); renaming or re-coding a type changes nothing. "A BIVAC charge is a cost: it cannot also be a
+    deduction." (68000); "This charge type is already used by charges: whether it is a BIVAC charge cannot change. Create
+    another charge type instead." (68005).
+
+**Stock Valuation** (`reporting.usp_StockValuation_Data`, `GET api/inventory/valuation`, the same criteria on its export)
+15. **Up to date**: empty or today = now; an earlier day = what the stock on hand **was worth at the end of that day**,
+    from the stock ledger (the quantity then; the average replayed to that day as the Item Balance report does, 4.22). A
+    date after today is refused: "The date cannot be in the future."
+16. **Item family**: the family and the families under it. **Warehouse**: as before (a parent takes its tree).
+17. **Include BIVAC**, off by default: BIVAC items are **left out** of the rows and the totals unless it is ticked; the
+    page says which ("BIVAC items are left out. Turn on Include BIVAC to add them."). Included at the average cost, a
+    BIVAC item is valued at what its pieces left cost (first in first out), marked so under the figure.
+18. **Cost** (a combobox): **Average cost** (the default, as before) or **Last cost** - what each item was last received
+    at: its latest purchase receipt, **else its latest Inventory In** (an item that only ever came in by Inventory In,
+    as BIVAC items usually do), on or before the date; an item never received keeps its average, marked "no last cost:
+    average". The column is named after the choice and each row says where its cost comes from ("purchase
+    12/10/2026", "Inventory In 05/10/2026").
+19. **The Excel export** carries the criteria in its first rows (Up to date, Cost, Item family, BIVAC items) and the
+    columns Item Code, Item Name, Item Family, Warehouse, On Hand, the cost, Inventory Value and Cost From.
+20. **The Dashboard** leaves BIVAC items out as well: its inventory value ("Items in stock" without View item costs),
+    "Stock value by warehouse" and "Slow-moving stock". The Item Balance report keeps them (4.22 rule 3).
+
+**What it does not do, plainly**
+- **A typed difference is only shown**: no adjustment, no account. The stock is always worth what its pieces cost.
+- **An Inventory In whose BIVAC pieces were used cannot be cancelled** until what took them is cancelled (rule 2).
+- **Layers come from receipts as they are posted.** A cost corrected afterwards - a supplier invoice posted after a goods
+  receipt, a late charge - does not reach the layers: BIVAC items should come in by Inventory In (or a goods receipt
+  at its final price).
+- **A sale of a BIVAC item** keeps the average on its own line (sales were not re-created); the stock ledger still
+  takes the oldest pieces.
+- The ledger's cost of an out is the average of the pieces it took, to 6 decimals.
+
+**The choices** (the owner approved each as recommended): first in first out for BIVAC items only; per warehouse; a
+typed cost is the document's while the stock keeps its real cost and the difference is shown; the cost per port removed;
+the charge names the warehouse its piece comes from; "BIVAC charge" a tick on the type; Stock Valuation to a date from
+the ledger; last cost falls back to the latest Inventory In; the Dashboard leaves BIVAC out too. Two points added while
+planning: the value on a date comes from the stock ledger, and the new rule never blocks a posting that was allowed
+before for missing pieces.
+
+**Errors:** new **62018** (409, `PIECES_TAKEN`: a receipt whose pieces already left). Reused: 62007 (no piece left),
+62010, 68000, 68005, 70000, 50010. No permission was added: BIVAC Out, container charges, Charge Types, View Stock
+Valuation and View item costs decide as before.
+
 ## 5. The prompts so far
 
 Prompts (`docs/prompts/NN-*.md`) and SQL scripts (`Database/NN_*.sql`) have **separate numbers**. Each prompt has
@@ -3102,7 +3230,7 @@ inventory-item-import, 20 sales-invoice, 21 sales-import-post, 22 fixes-inventor
 sales-invoice-full, 25 purchase-shortages, 26 shortage-documents, 27 charge-types-landed-cost. Prompts 1, 12, 13 and
 28–31 have no file there; prompts 32–50 were given outside the repositories (5.2 and section 4 say what they asked).
 
-### 5.2 Prompts 32–51
+### 5.2 Prompts 32–54
 
 | Prompt | Title / what it does | Status |
 |---|---|---|
@@ -3129,6 +3257,7 @@ sales-invoice-full, 25 purchase-shortages, 26 shortage-documents, 27 charge-type
 | **51** | Who may see item costs (script 94): the permission View item costs (`inventory.costs.view`), granted once to the roles that saw costs; the server strips every item cost and stock value for a reader without it (Item Definition, Stock Balance, Stock Movement, Inventory In / Out / BIVAC Out, goods receipts, Shortages, transfers, the Dashboard) and the pages draw no column, tile or pill; exports without the cost columns; it hides, it never blocks - an Inventory In or order-less goods receipt line of such a user is saved at the item's last cost, else its average; the In fixes (the page's proposal, a unit change, a non-editable type, an import row without a cost, the tooltip); the token confirmed by the database on the stock document and goods receipt reads, saves, posts and cancels (A1, A2, B1) | Done: 4.17 |
 | **52** | The container's journey, BIVAC charges and lead times (scripts 95-98): the Containers list's From → To and Journey status with its filter; Receive goods… on a container waits for its Delivery, and is hidden on an order or invoice whose goods all travel in containers; a provider's invoice reference once on container charges; BIVAC cost per port, the BIVAC charge's "Which BIVAC?" and its BIVAC Out; lead time in months on Item Definition, and each shortage line its own lead time from the purchase history, the item or the plan, or typed | Done: 4.18 |
 | **53** | Late container charges (script 118): the post confirmation of a charge on a received container says what goes to the average cost of the pieces still in stock and what to cost of sales (`usp_ContainerCharge_PostPreview`, the split rule moved into `fn_ContainerCharge_StockShare`), a refusal the post would give is said first; "incl. late +x" under the container page's Landed / unit; "Add charge" on a closed container reopens it and opens New charge (A1, A2, B1) | Done: 4.5, 4.7 |
+| **54** | BIVAC items first in first out, and Stock Valuation to a date (script 124): a BIVAC item's pieces keep their cost and leave oldest first per warehouse (one trigger under the stock ledger, the layers built once from the history); BIVAC Out proposes that cost per line and lets it be typed, with the difference shown; the BIVAC cost per port removed; a BIVAC charge takes the next oldest piece of the container's warehouse or of one chosen, its cost editable, set from the piece at posting; "BIVAC charge" a tick on the charge type; Stock Valuation with Up to date, Item family, Cost (Average / Last) and Include BIVAC, the same in its export; the Dashboard's stock value without BIVAC items (A1, A2, B1) | Done: 4.25 |
 
 ### 5.3 Skipped, merged or redone
 - **Script 29 (mine):** a standalone version of the approval / email script. Delivered, but **not used**: Bilal chose
@@ -3240,6 +3369,7 @@ From 42 on, as they are in `Database/` on 11 October 2026:
 | `121_Logistics_AutoPlanOrderDate.sql` | Auto-plan starts at the purchase order's date: `logistics.usp_Container_OrderDefaults` re-created from 78 with `OrderDate` (the order's document date), which the Auto-plan dialog starts its Order date at. No table, column, permission or error number |
 | `122_Inventory_ShortageRequiredInBaseUnit.sql` | A shortage plan's Required Qty in the base unit: `inventory.fn_Shortage_Live` re-created from 90, the unit a plan orders in (PurchaseItemUnitId, PurchaseUnitName, PurchasePackingFormula) now the item's base unit (the unit flagged so, else its smallest) - the suggested Required Qty, the line's containers and the purchase order made from the plan (`usp_ShortageDocument_CreatePurchaseOrder`, not re-created) follow; the saved lines brought to the base unit (Required Qty × their packing, packing 1; pieces, containers and totals unchanged; a second run changes nothing). No table, column, permission or error number |
 | `123_Logistics_ContainerReportShortage.sql` | The Container Report shows the shortage plan: `logistics.usp_ContainerReport` re-created from 114 with `ShortageId`, `ShortageNumber`, `ShortageDescription` in its rows (the plan the row's purchase order was created from, `PurchaseDocuments.SourceShortageId`; NULL for an order typed by hand). No table, column, permission or error number |
+| `124_Inventory_BivacFifo.sql` | BIVAC items first in first out, Stock Valuation to a date (prompt 54): new columns `inventory.StockDocumentLines.CostTyped` / `FifoUnitCost`, `purchase.ChargeTypes.IsBivac` (+ check: not a deduction), `logistics.ContainerCharges.BivacWarehouseId` / `BivacCostTyped` / `BivacFifoCostBase`; new tables `inventory.FifoLayers` and `inventory.FifoConsumptions`; types `inventory.tvp_FifoLine`, `logistics.tvp_ContainerBivac`; one-time steps `124.BivacChargeType` (the types used as BIVAC charges ticked), `124.BivacDraftsTyped` (draft BIVAC charges keep their amounts) and `124.FifoLayers` (the pieces of every BIVAC item from its history, `inventory.usp_Fifo_Rebuild`); functions `inventory.fn_Fifo_Cost` (what the next pieces of a warehouse cost), `fn_Fifo_FallbackCost`, `fn_Fifo_Average`, `logistics.fn_Container_BivacWarehouse`; procedures `inventory.usp_Fifo_Costs` (the page's proposals), `usp_Fifo_Lock`, `usp_Fifo_ApplyMovement`, and the trigger `inventory.TR_StockMovements_Fifo` (BIVAC items only; the warehouse access trigger set to fire first); re-created from their current bodies: `inventory.usp_StockDocument_Save` (94), `_Post` (72), `_Get` (15), `usp_Item_RebuildCosts` (90), `usp_Item_Update` (90), `purchase.usp_ChargeType_Save` / `_Search` / `_Lookup` (102), `logistics.fn_ContainerCharge_BivacBlock`, `usp_ContainerCharge_BivacOptions`, `_PostBivacOut` (97), `_Create`, `_Update`, `_CopyToContainers`, `_Post`, `_Get` (113), `_PostPreview` (118), `reporting.usp_Dashboard_Summary` / `_Charts` / `_Insights` (117: BIVAC items left out of the stock value), `reporting.usp_ItemBalance_Data` (114: + IsBivac, ByRowCost); new `reporting.usp_StockValuation_Data` (warehouse, family, BIVAC, as of a date: the rows and, for a date, the ledger's events). New error 62018; no permission. `inventory.ItemBivacPortCosts` and its two procedures (97) stay, unread |
 
 **Two lines of work, one numbering (12 October 2026).** After script 62 the work on GitHub (63–67) and Ali's work on
 GitLab both numbered their next scripts from 63. At the merge Ali's 63–66 became **68–71**, with only the numbers they
@@ -3274,9 +3404,13 @@ Every written prompt (32–50) is built, and so is every script up to the last o
    what the goods cost (storekeepers, sales), and "View Stock Valuation" for those that must see no value at all** (and
    View Sales Profit, View Containers, View / Post Purchase Invoices, View Landed Cost Adjustments and Create Purchase
    Orders to hide every cost, 4.17 rule 6); scripts 95-98 (prompt 52) change no data but the lead times, converted once
-   from days to months - **tell the owner: enter the BIVAC cost per port on each BIVAC item (Item Definition) before the
-   first BIVAC charge, and keep BIVAC stock in the containers' warehouses (each BIVAC charge posts a BIVAC Out of 1 pc);
-   container charges that already repeat a provider's reference stay as they are (script 96's Check 96a lists them); only new ones are refused**; `update.sh`
+   from days to months - **tell the owner: keep BIVAC stock in the containers' warehouses (each BIVAC charge posts a BIVAC Out of 1 pc; the
+   cost per port of script 97 is gone since script 124);
+   container charges that already repeat a provider's reference stay as they are (script 96's Check 96a lists them); only new ones are refused**;
+   script 124 (prompt 54) builds every BIVAC item's pieces once from its stock history - **tell the owner: the BIVAC
+   stock value is restated once at the release (it was pieces × the average, it becomes what the pieces left really
+   cost); receive BIVAC items with an Inventory In at their real cost, into the warehouse the containers take them
+   from; Stock Valuation leaves BIVAC items out until "Include BIVAC" is ticked** (4.25); `update.sh`
    backs the database up first.
 2. **The Containers User Guide** (6.2): rewrite it for goods receipts and the three shipment phases.
 3. **The Deploy to server button's one-time setup** (`deploy/README.md`, "Deploying with a button"):
