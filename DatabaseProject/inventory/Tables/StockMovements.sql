@@ -27,6 +27,51 @@ CREATE TABLE [inventory].[StockMovements] (
 
 GO
 
+-- is a BIVAC item's (one primary-key seek per distinct item: the row the foreign key already reads). It updates the cost of
+-- the rows just written, never their quantity; AFTER INSERT only, so it never fires itself.
+CREATE   TRIGGER inventory.TR_StockMovements_Fifo
+ON inventory.StockMovements
+AFTER INSERT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ItemId FROM inserted) x
+                   INNER JOIN inventory.Items i WITH (FORCESEEK) ON i.Id = x.ItemId WHERE i.IsBivac = 1)
+        RETURN;
+
+    DECLARE @Items TABLE (ItemId INT NOT NULL PRIMARY KEY);
+    INSERT INTO @Items (ItemId)
+    SELECT x.ItemId FROM (SELECT DISTINCT ItemId FROM inserted) x
+    INNER JOIN inventory.Items i WITH (FORCESEEK) ON i.Id = x.ItemId WHERE i.IsBivac = 1;
+
+    DECLARE @ItemId INT = (SELECT MIN(ItemId) FROM @Items), @Mov BIGINT;
+    WHILE @ItemId IS NOT NULL
+    BEGIN
+        EXEC inventory.usp_Fifo_Lock @ItemId;
+
+        -- the outs first: the in of a transfer takes the pieces its out gave up
+        SET @Mov = NULL;
+        DECLARE movs CURSOR LOCAL STATIC READ_ONLY FORWARD_ONLY FOR
+            SELECT Id FROM inserted WHERE ItemId = @ItemId ORDER BY CASE WHEN QuantityBase < 0 THEN 0 ELSE 1 END, Id;
+        OPEN movs;
+        FETCH NEXT FROM movs INTO @Mov;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            EXEC inventory.usp_Fifo_ApplyMovement @Mov;
+            FETCH NEXT FROM movs INTO @Mov;
+        END
+        CLOSE movs; DEALLOCATE movs;
+
+        UPDATE i SET AverageCost = f.AverageCost
+        FROM inventory.Items i CROSS APPLY inventory.fn_Fifo_Average(i.Id) f
+        WHERE i.Id = @ItemId AND i.AverageCost <> f.AverageCost;
+
+        SET @ItemId = (SELECT MIN(ItemId) FROM @Items WHERE ItemId > @ItemId);
+    END
+END
+
+GO
+
 /* ================================================================== 5. The net: the ledger trigger */
 
 -- (92) THE NET UNDER EVERY DOCUMENT THAT MOVES STOCK. A restricted user (security.Users.AllWarehouses = 0, not a system
@@ -70,7 +115,6 @@ BEGIN
                        WHERE u.AllWarehouses = 0);
     END
 END
-
 GO
 
 CREATE NONCLUSTERED INDEX [IX_StockMovements_Document]
@@ -89,6 +133,10 @@ GO
 CREATE NONCLUSTERED INDEX [IX_StockMovements_WarehouseDate]
     ON [inventory].[StockMovements]([WarehouseId] ASC, [MovementDate] ASC)
     INCLUDE([ItemId], [QuantityBase]);
+
+
+GO
+EXECUTE sp_settriggerorder @triggername = N'[inventory].[TR_StockMovements_WarehouseAccess]', @order = N'first', @stmttype = N'insert';
 
 
 GO

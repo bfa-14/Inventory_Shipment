@@ -1,3 +1,5 @@
+-- first out cost. Nothing else changes.
+
 CREATE   PROCEDURE logistics.usp_ContainerCharge_Get
     @Id INT
 AS
@@ -16,6 +18,13 @@ BEGIN
            -- (97) a BIVAC charge: its BIVAC item, and the BIVAC Out its posting made
            ch.BivacItemId, BivacItemCode = bi.ItemCode, BivacItemName = bi.ItemName,
            ch.BivacOutDocumentId, BivacOutNumber = bo.DocumentNumber, BivacOutStatus = bo.Status,
+           -- (124) the tick of its type; where its piece is (to be) taken from, whether its amount was typed, what the
+           --       piece cost (posted), and on a draft what the oldest piece of that warehouse costs now
+           IsBivacType = t.IsBivac,
+           BivacWarehouseId = bw.WarehouseId, BivacWarehouseCode = bw.WarehouseCode, BivacWarehouseName = bw.WarehouseName,
+           ch.BivacCostTyped, ch.BivacFifoCostBase,
+           BivacProposedCostBase = CAST(ROUND(bf.UnitCostBase, 2) AS DECIMAL(18,2)), BivacAvailableBase = bf.AvailableBase,
+           BivacOldestDate = CAST(bf.OldestDate AS DATE),
            -- (113) how it is paid, and the payment a cash charge made
            ch.PaymentType, ch.PaymentMethodId, PaymentMethodName = pm.MethodName, ch.PaymentAccountId,
            PaymentAccountCode = pa.AccountCode, PaymentAccountName = pa.AccountName, ch.PaymentReference,
@@ -28,6 +37,12 @@ BEGIN
                  INNER JOIN purchase.Payments p ON p.Id = a.PaymentId
                  WHERE a.ContainerChargeId = ch.Id AND a.RemovedAtUtc IS NULL AND p.Status = 2 AND p.FromChargePost = 1) cp
     LEFT  JOIN inventory.StockDocuments bo ON bo.Id = ch.BivacOutDocumentId
+    OUTER APPLY (SELECT x.WarehouseId, x.WarehouseCode, x.WarehouseName
+                 FROM logistics.fn_Container_BivacWarehouse(ch.ContainerId, ch.BivacWarehouseId) x
+                 WHERE ch.BivacItemId IS NOT NULL) bw                                                             -- (124)
+    OUTER APPLY (SELECT f.UnitCostBase, f.AvailableBase, f.OldestDate
+                 FROM inventory.fn_Fifo_Cost(ch.BivacItemId, bw.WarehouseId, 0, 1) f
+                 WHERE ch.Status = 1 AND ch.BivacItemId IS NOT NULL AND bw.WarehouseId IS NOT NULL) bf             -- (124)
     OUTER APPLY logistics.fn_ContainerChargeSettlement(ch.Id) pst
     INNER JOIN logistics.Containers c    ON c.Id = ch.ContainerId
     INNER JOIN purchase.ChargeTypes t    ON t.Id = ch.ChargeTypeId

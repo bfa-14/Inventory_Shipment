@@ -18,6 +18,7 @@ CREATE   PROCEDURE inventory.usp_Item_Update
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;   -- (124)
 
     SET @ItemCode        = LTRIM(RTRIM(@ItemCode));
     SET @ItemName        = LTRIM(RTRIM(@ItemName));
@@ -55,14 +56,39 @@ BEGIN
     IF @RowVersion IS NOT NULL AND NOT EXISTS (SELECT 1 FROM inventory.Items WHERE Id = @Id AND RowVersion = @RowVersion)
         THROW 56004, 'This item was modified by another user. Reload the page and try again.', 1;
 
-    UPDATE inventory.Items
-    SET ItemCode = @ItemCode, ItemName = @ItemName, BrandId = @BrandId, Model = @Model,
-        ItemFamilyId = @ItemFamilyId, CountryOfOrigin = @CountryOfOrigin,
-        DefaultWarehouseId = @DefaultWarehouseId, Description = @Description,
-        WarrantyMonths = @WarrantyMonths, MinQuantity = @MinQuantity, MaxQuantity = @MaxQuantity,
-        IsBivac = @IsBivac, IsActive = @IsActive,
-        UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @UserId
-    WHERE Id = @Id;
+    -- (124) THE TICK "BIVAC ITEM" DECIDES HOW THE ITEM IS COSTED: ticked, its pieces are worked out from its whole stock
+    --       history and it leaves first in first out from then on; unticked, its pieces are forgotten and it goes back
+    --       to the company's average, replayed. In one transaction with the change.
+    DECLARE @WasBivac BIT = (SELECT IsBivac FROM inventory.Items WHERE Id = @Id);
+    DECLARE @Own BIT = CASE WHEN @@TRANCOUNT = 0 THEN 1 ELSE 0 END;
+    BEGIN TRY
+        IF @Own = 1 BEGIN TRANSACTION;
+
+        UPDATE inventory.Items
+        SET ItemCode = @ItemCode, ItemName = @ItemName, BrandId = @BrandId, Model = @Model,
+            ItemFamilyId = @ItemFamilyId, CountryOfOrigin = @CountryOfOrigin,
+            DefaultWarehouseId = @DefaultWarehouseId, Description = @Description,
+            WarrantyMonths = @WarrantyMonths, MinQuantity = @MinQuantity, MaxQuantity = @MaxQuantity,
+            IsBivac = @IsBivac, IsActive = @IsActive,
+            UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @UserId
+        WHERE Id = @Id;
+
+        IF @WasBivac = 0 AND @IsBivac = 1
+            EXEC inventory.usp_Fifo_Rebuild @Id;
+        ELSE IF @WasBivac = 1 AND @IsBivac = 0
+        BEGIN
+            EXEC inventory.usp_Fifo_Lock @Id;
+            DELETE FROM inventory.FifoConsumptions WHERE ItemId = @Id;
+            DELETE FROM inventory.FifoLayers WHERE ItemId = @Id;
+            EXEC inventory.usp_Item_RebuildCosts @Id;
+        END
+
+        IF @Own = 1 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @Own = 1 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
 END
 
 GO

@@ -1,11 +1,7 @@
-/* ================================================================== 14. The cost replay: a transfer moves no cost */
+/* ================================================================== 6. The item: its average when it is a BIVAC item, and the tick itself */
 
--- Re-created (90) from the body of script 79: + the incoming legs of a transfer (family Transfer, quantity above 0: the
--- On the way warehouse at a dispatch, the destination at a receipt) enter at the RUNNING AVERAGE, not at the cost frozen
--- on the row (FB rule 34). The receipt branch reads ISNULL(@ECost, @Avg): a NULL cost leaves the average where it is,
--- whatever the running balance. The outgoing legs and the losses (TRF_LOSS) are issues, as every out: the average does
--- not move. A reversed posting is left out with its reversal, as every family's. Every other family reads
--- m.UnitCostBase as before, so the replay of a database without transfers gives the same costs as before.
+-- Re-created (124) from the body of script 90: + after the replay a BIVAC item takes the average of the pieces it holds.
+
 CREATE   PROCEDURE inventory.usp_Item_RebuildCosts
     @ItemId INT = NULL
 AS
@@ -68,6 +64,12 @@ BEGIN
     FROM inventory.Items i
     LEFT JOIN @Result r ON r.ItemId = i.Id
     WHERE (@ItemId IS NULL OR i.Id = @ItemId);
+
+    -- (124) A BIVAC ITEM'S AVERAGE IS THAT OF THE PIECES IT STILL HOLDS (first in first out), not the replay's.
+    UPDATE i SET AverageCost = f.AverageCost
+    FROM inventory.Items i
+    CROSS APPLY inventory.fn_Fifo_Average(i.Id) f
+    WHERE i.IsBivac = 1 AND (@ItemId IS NULL OR i.Id = @ItemId);
 
     UPDATE i
     SET LastCost = x.Landed, FobCost = x.Fob, LastSupplierId = x.SupplierId, LastPurchaseAtUtc = x.ReceivedAtUtc

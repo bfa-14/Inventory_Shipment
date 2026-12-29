@@ -1,5 +1,3 @@
-/* ================================================================== 5. reporting.usp_Dashboard_Insights (from script 116) */
-
 CREATE   PROCEDURE reporting.usp_Dashboard_Insights
     @BranchId INT  = NULL,
     @From     DATE,
@@ -163,6 +161,7 @@ BEGIN
                    AND (@BranchId IS NULL OR d.BranchId = @BranchId)
                    AND (@WarehouseId IS NULL OR l.WarehouseId IN (SELECT Id FROM @Wh))) ls
     WHERE s.OnHand > 0 AND i.IsActive = 1
+      AND i.IsBivac = 0                                         -- (124)
       AND s.FirstIn <= @Since                                   -- in stock long enough to have sold
       AND (ls.LastSale IS NULL OR ls.LastSale < @Since);
 

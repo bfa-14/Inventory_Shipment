@@ -1,3 +1,7 @@
+/* ================================================================== 10. The Item Balance report: a BIVAC item at the cost of its own rows */
+
+-- Re-created (124) from the body of script 114: + IsBivac on the items and ByRowCost on the events. Nothing else changes.
+
 CREATE   PROCEDURE reporting.usp_ItemBalance_Data
     @UserId       INT,
     @WarehouseIds NVARCHAR(MAX) = NULL,    -- comma separated; a parent takes every warehouse under it; NULL / empty = all the user's
@@ -85,7 +89,8 @@ BEGIN
            Unit = (SELECT TOP (1) ut.UnitTypeName FROM inventory.ItemUnits u
                    INNER JOIN masterdata.UnitTypes ut ON ut.Id = u.UnitTypeId
                    WHERE u.ItemId = i.Id AND u.IsBaseUnit = 1 ORDER BY u.Id),
-           f.FamilyName
+           f.FamilyName,
+           i.IsBivac                                                       -- (124)
     FROM #Scope s
     INNER JOIN inventory.Items i            ON i.Id = s.ItemId
     LEFT  JOIN masterdata.ItemFamilies f    ON f.Id = i.ItemFamilyId;
@@ -114,7 +119,9 @@ BEGIN
     WHERE x.Rn = 1;
 
     /* -- 3) the events, in the replay's order (usp_Item_RebuildCosts: the date, movements before adjustments, id) -- */
-    SELECT e.ItemId, e.WarehouseId, e.EventDate, e.Qty, e.Cost, e.Amount, e.GroupCode,
+    -- (124) A BIVAC ITEM IS NOT AT THE AVERAGE: each of its rows is worth what it says (first in first out wrote the cost
+    --       of the pieces taken on every out, and of the pieces moved on a transfer). ByRowCost tells the replay.
+    SELECT e.ItemId, e.WarehouseId, e.EventDate, e.Qty, e.Cost, e.Amount, e.GroupCode, e.ByRowCost,
            InScope  = CAST(CASE WHEN EXISTS (SELECT 1 FROM #Wh w WHERE w.WarehouseId = e.WarehouseId) THEN 1 ELSE 0 END AS BIT),
            InPeriod = CAST(CASE WHEN e.EventAt >= @Start THEN 1 ELSE 0 END AS BIT),
            -- the drill-down only
@@ -129,8 +136,9 @@ BEGIN
         SELECT m.ItemId, m.WarehouseId, EventAt = m.MovementDate, EventDate = CAST(m.MovementDate AS DATE), Src = 1, SrcId = m.Id,
                Qty = m.QuantityBase,
                -- (90) A TRANSFER MOVES NO COST: its incoming legs enter at the running average (NULL here).
-               Cost = CASE WHEN m.DocumentFamily = N'Transfer' AND m.QuantityBase > 0 THEN NULL ELSE m.UnitCostBase END,
+               Cost = CASE WHEN m.DocumentFamily = N'Transfer' AND m.QuantityBase > 0 AND bi.IsBivac = 0 THEN NULL ELSE m.UnitCostBase END,
                Amount = CAST(NULL AS DECIMAL(18,2)),
+               ByRowCost = bi.IsBivac,
                -- A container offload (CNT) or a local invoice (PINV) received goods before goods receipts: a purchase receipt.
                GroupCode = CASE WHEN m.DocumentTypeCode IN (N'CNT', N'PINV') AND m.QuantityBase > 0 THEN N'GRN+'
                                 WHEN m.ReasonCode = N'TRF_LOSS' THEN N'TRF_LOSS'
@@ -139,12 +147,14 @@ BEGIN
                m.DocumentFamily, m.DocumentTypeCode, m.DocumentId, m.DocumentNumber
         FROM inventory.StockMovements m
         INNER JOIN #Scope s ON s.ItemId = m.ItemId
+        INNER JOIN inventory.Items bi ON bi.Id = m.ItemId
         WHERE m.MovementDate < @End
           AND NOT EXISTS (SELECT 1 FROM #Undone r WHERE r.DocumentFamily = m.DocumentFamily AND r.DocumentTypeCode = m.DocumentTypeCode
                                                     AND r.DocumentId = m.DocumentId
                                                     AND (m.DocumentTypeCode <> N'CNT' OR r.DocumentNumber = m.DocumentNumber))
         UNION ALL
         SELECT a.ItemId, a.WarehouseId, a.AdjustmentDate, CAST(a.AdjustmentDate AS DATE), 2, CAST(a.Id AS INT), 0, NULL, a.AmountBase,
+               CAST(0 AS BIT),
                N'ADJ', N'CostAdjustment', a.SourceKind, a.SourceId, a.SourceNumber
         FROM inventory.CostAdjustments a
         INNER JOIN #Scope s ON s.ItemId = a.ItemId

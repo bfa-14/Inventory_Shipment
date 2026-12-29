@@ -1,3 +1,5 @@
+-- warehouse (it took the cost of each container's port); a typed amount is copied as typed. Nothing else changes.
+
 CREATE   PROCEDURE logistics.usp_ContainerCharge_CopyToContainers
     @ChargeId         INT,
     @ContainerIds     logistics.tvp_IdList READONLY,
@@ -15,8 +17,10 @@ BEGIN
     DECLARE @SrcContainer INT, @SrcRef NVARCHAR(30), @SrcStatus TINYINT, @GroupId UNIQUEIDENTIFIER, @SrcMovement INT,
             @TypeId INT, @SrcMethod NVARCHAR(10), @SrcAmount DECIMAL(18,2), @SrcDate DATE, @CurrencyId INT, @RateType TINYINT,
             @Rate DECIMAL(18,6), @InLanded BIT, @Description NVARCHAR(200), @ProviderId INT, @Reference NVARCHAR(100),
-            @Notes NVARCHAR(300), @SrcBivac INT;
+            @Notes NVARCHAR(300), @SrcBivac INT, @SrcTyped BIT;
+    DECLARE @AmountSent BIT = CASE WHEN @Amount IS NOT NULL THEN 1 ELSE 0 END;   -- (124)
     SELECT @SrcBivac = ch.BivacItemId,   -- (97)
+           @SrcTyped = ch.BivacCostTyped,   -- (124)
            @SrcContainer = ch.ContainerId, @SrcRef = c.ContainerRef, @SrcStatus = ch.Status, @GroupId = ch.GroupId,
            @SrcMovement = ch.MovementId, @TypeId = ch.ChargeTypeId, @SrcMethod = ch.AllocationMethod, @SrcAmount = ch.Amount,
            @SrcDate = ch.ChargeDate, @CurrencyId = ch.CurrencyId, @RateType = ch.RateType, @Rate = ch.ExchangeRate,
@@ -70,13 +74,23 @@ BEGIN
         IF @Msg IS NOT NULL THROW 70001, @Msg, 1;
     END
 
-    -- (97) a copy of a BIVAC charge: the same BIVAC item, at the cost of each container's own port
+    -- (97, 124) a copy of a BIVAC charge: the same BIVAC item, each container taking the next oldest piece of ITS OWN
+    -- warehouse (first in first out; the containers of one warehouse by container id). A typed amount - the original's,
+    -- or one sent with the copy - is copied as typed.
+    DECLARE @CopyTyped BIT = CASE WHEN @SrcBivac IS NOT NULL AND (@SrcTyped = 1 OR @AmountSent = 1) THEN 1 ELSE 0 END;
+    DECLARE @BivacRows TABLE (ContainerId INT PRIMARY KEY, WarehouseId INT NULL, Amount DECIMAL(18,2) NOT NULL);
     IF @SrcBivac IS NOT NULL
     BEGIN
         DECLARE @Targets logistics.tvp_IdList;
         INSERT INTO @Targets (Id) SELECT Id FROM @Ids;
         SET @Msg = (SELECT b.Reason FROM logistics.fn_ContainerCharge_BivacBlock(@TypeId, @SrcBivac, @Targets) b);
         IF @Msg IS NOT NULL THROW 70000, @Msg, 1;
+        INSERT INTO @BivacRows (ContainerId, WarehouseId, Amount)
+        SELECT r.ContainerId, r.WarehouseId, CASE WHEN @CopyTyped = 1 THEN @Amount ELSE ROUND(ISNULL(f.UnitCostBase, 0), 2) END
+        FROM (SELECT ContainerId = x.Id, bw.WarehouseId,
+                     Skipped = ROW_NUMBER() OVER (PARTITION BY bw.WarehouseId ORDER BY x.Id) - 1
+              FROM @Ids x CROSS APPLY logistics.fn_Container_BivacWarehouse(x.Id, NULL) bw) r
+        OUTER APPLY (SELECT c.UnitCostBase FROM inventory.fn_Fifo_Cost(@SrcBivac, r.WarehouseId, r.Skipped, 1) c WHERE r.WarehouseId IS NOT NULL) f;
     END
 
     DECLARE @New TABLE (Id INT NOT NULL PRIMARY KEY, ContainerId INT NOT NULL);
@@ -107,7 +121,7 @@ BEGIN
 
         INSERT INTO logistics.ContainerCharges (ContainerId, MovementId, GroupId, ChargeTypeId, Description, ProviderPartyId, Reference, ChargeDate,
                                                 CurrencyId, RateType, ExchangeRate, Amount, AmountBase, AllocationMethod, IncludeInLandedCost, Notes, CreatedBy,
-                                                BivacItemId)
+                                                BivacItemId, BivacWarehouseId, BivacCostTyped)
         OUTPUT inserted.Id, inserted.ContainerId INTO @New (Id, ContainerId)
         SELECT x.Id,
                CASE WHEN @SrcMovement IS NOT NULL
@@ -117,11 +131,11 @@ BEGIN
                     THEN @SrcMovement END,
                @GroupId, @TypeId, @Description, @ProviderId, @Reference, @ChargeDate,
                @CurrencyId, @RateType, @Rate,
-               CASE WHEN @SrcBivac IS NOT NULL THEN bc.CostBase ELSE @Amount END,
-               CASE WHEN @SrcBivac IS NOT NULL THEN ROUND(bc.CostBase / @Rate, 2) ELSE @AmountBase END,
-               @Method, @InLanded, @Notes, @UserId, @SrcBivac
+               CASE WHEN @SrcBivac IS NOT NULL THEN bc.Amount ELSE @Amount END,
+               CASE WHEN @SrcBivac IS NOT NULL THEN ROUND(bc.Amount / @Rate, 2) ELSE @AmountBase END,
+               @Method, @InLanded, @Notes, @UserId, @SrcBivac, bc.WarehouseId, @CopyTyped
         FROM @Ids x
-        OUTER APPLY logistics.fn_Container_BivacCost(x.Id, @SrcBivac) bc;
+        LEFT JOIN @BivacRows bc ON bc.ContainerId = x.Id;
 
         -- (113) the copies are paid as the charge copied is
         UPDATE ch SET PaymentType = src.PaymentType, PaymentMethodId = src.PaymentMethodId, PaymentAccountId = src.PaymentAccountId,

@@ -1,5 +1,3 @@
-/* ================================================================== 2. reporting.usp_Dashboard_Charts (from script 68) */
-
 CREATE   PROCEDURE reporting.usp_Dashboard_Charts
     @BranchId INT = NULL,
     @From     DATE,
@@ -82,6 +80,7 @@ BEGIN
         INNER JOIN inventory.Items i ON i.Id = s.ItemId
         WHERE s.OnHand > 0 AND (@BranchId IS NULL OR w.BranchId = @BranchId)
                            AND (@WarehouseId IS NULL OR w.Id IN (SELECT Id FROM @Wh))
+                           AND i.IsBivac = 0                                    -- (124)
         GROUP BY w.WarehouseName
     ),
     ranked AS (SELECT *, r = ROW_NUMBER() OVER (ORDER BY ValueBase DESC, WarehouseName) FROM byWarehouse WHERE ValueBase > 0)

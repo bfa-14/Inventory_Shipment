@@ -1,18 +1,5 @@
-/* ================================================================== 3. usp_ContainerCharge_PostPreview */
+-- says before the click when no piece is left for it. Nothing else changes.
 
--- WHAT POSTING THESE CHARGES WILL DO, before the click (the post confirmations of the container page, the charge drawer
--- and Logistics › Container Charges). One row per listed charge that exists:
---   AfterReceipt = 1 when its post adjusts the cost of goods already received: a draft that enters the cost, on an
---                  Offloaded container (usp_ContainerCharge_Post's @After); its split then follows -
---   ReceivedBase  the pieces the container brought of the items the charge goes to,
---   InStockBase   those the company still holds (in every warehouse, at most what came),
---   ToStockBase   the amount that goes to their average cost, ToCostOfSalesBase the amount that goes to cost of sales
---                 (the pieces already sold): fn_ContainerCharge_StockShare, as the post will write them.
---   Problem       the refusal its post would give instead (not a draft, a closed container, no basis for its
---                 allocation, manual shares that do not add up), in the post's own words; no split then.
--- Each charge is divided over its lines as Post divides it (usp_ContainerCharge_Allocate, strict), inside a
--- transaction that is rolled back: nothing is written. A table variable keeps the figures through the rollback.
--- Run outside a transaction (the API's way): a rollback here would undo the caller's work.
 CREATE   PROCEDURE logistics.usp_ContainerCharge_PostPreview
     @Ids logistics.tvp_IdList READONLY
 AS
@@ -32,10 +19,15 @@ BEGIN
     -- variable (unlike a cursor, closed by a rollback where CURSOR_CLOSE_ON_COMMIT is on) keeps its rows through it
     DECLARE @List TABLE (Seq INT IDENTITY(1,1) PRIMARY KEY, ChargeId INT NOT NULL, Status TINYINT NOT NULL, CtStatus TINYINT NOT NULL,
                          Ref NVARCHAR(30) NOT NULL, Method NVARCHAR(10) NOT NULL, InLanded BIT NOT NULL, AmountBase DECIMAL(18,2) NOT NULL,
-                         Label NVARCHAR(200) NOT NULL);
-    INSERT INTO @List (ChargeId, Status, CtStatus, Ref, Method, InLanded, AmountBase, Label)
+                         Label NVARCHAR(200) NOT NULL,
+                         BivacItemId INT NULL, BivacWarehouseId INT NULL, BivacTyped BIT NOT NULL DEFAULT (0), BivacSkipped INT NOT NULL DEFAULT (0),
+                         BivacProblem NVARCHAR(400) NULL, PostAmountBase DECIMAL(18,2) NULL);
+    INSERT INTO @List (ChargeId, Status, CtStatus, Ref, Method, InLanded, AmountBase, Label, BivacItemId, BivacWarehouseId, BivacTyped)
     SELECT ch.Id, ch.Status, c.Status, c.ContainerRef, ch.AllocationMethod, ch.IncludeInLandedCost, ch.AmountBase,
-           t.ChargeCode + N' ' + t.ChargeName + N' ' + CAST(ch.Amount AS NVARCHAR(30)) + N' ' + cur.CurrencyCode
+           t.ChargeCode + N' ' + t.ChargeName + N' ' + CAST(ch.Amount AS NVARCHAR(30)) + N' ' + cur.CurrencyCode,
+           CASE WHEN ch.Status = 1 AND ch.BivacOutDocumentId IS NULL THEN ch.BivacItemId END,
+           (SELECT bw.WarehouseId FROM logistics.fn_Container_BivacWarehouse(ch.ContainerId, ch.BivacWarehouseId) bw),
+           ch.BivacCostTyped
     FROM (SELECT DISTINCT Id FROM @Ids) x
     INNER JOIN logistics.ContainerCharges ch ON ch.Id = x.Id
     INNER JOIN logistics.Containers c        ON c.Id = ch.ContainerId
@@ -43,25 +35,55 @@ BEGIN
     INNER JOIN masterdata.Currencies cur     ON cur.Id = ch.CurrencyId
     ORDER BY ch.ContainerId, ch.Id;
 
+    -- (124) A BIVAC DRAFT TAKES ITS PIECE WHEN IT IS POSTED: the charges listed take the pieces of a warehouse one after the
+    --       other, in the post's order. PostAmountBase = what the charge will be posted at (an amount nobody typed becomes
+    --       the cost of its piece); no piece left for it there, or no warehouse: the post's refusal.
+    UPDATE l SET BivacSkipped = x.Skipped
+    FROM @List l
+    INNER JOIN (SELECT Seq, Skipped = ROW_NUMBER() OVER (PARTITION BY BivacItemId, BivacWarehouseId ORDER BY Seq) - 1
+                FROM @List WHERE BivacItemId IS NOT NULL AND BivacWarehouseId IS NOT NULL) x ON x.Seq = l.Seq;
+    UPDATE l
+    SET PostAmountBase = CASE WHEN l.BivacItemId IS NULL OR l.BivacTyped = 1 THEN l.AmountBase ELSE ISNULL(ROUND(f.UnitCostBase, 2), l.AmountBase) END,
+        BivacProblem = CASE WHEN l.BivacItemId IS NULL THEN NULL
+                            WHEN l.BivacWarehouseId IS NULL
+                                THEN N'Container ' + l.Ref + N' has no warehouse to take its BIVAC from (active, at the bottom of the tree): choose the warehouse on the charge, or set the container''s warehouse.'
+                            WHEN ISNULL(f.CoveredBase, 0) < 1
+                                THEN N'Container ' + l.Ref + N': no piece of ' + (SELECT ItemCode FROM inventory.Items WHERE Id = l.BivacItemId) + N' is left in '
+                                     + (SELECT WarehouseCode FROM masterdata.Warehouses WHERE Id = l.BivacWarehouseId) + N' for its BIVAC charge'
+                                     + CASE WHEN l.BivacSkipped > 0 THEN N' (the charges before it take the ' + CAST(ISNULL(f.AvailableBase, 0) AS NVARCHAR(10)) + N' there)' ELSE N'' END
+                                     + N'. Receive the BIVAC with an Inventory In, or choose another warehouse on the charge.' END
+    FROM @List l
+    OUTER APPLY (SELECT c.UnitCostBase, c.CoveredBase, c.AvailableBase
+                 FROM inventory.fn_Fifo_Cost(l.BivacItemId, l.BivacWarehouseId, l.BivacSkipped, 1) c
+                 WHERE l.BivacItemId IS NOT NULL AND l.BivacWarehouseId IS NOT NULL) f;
+
     DECLARE @Seq INT = 1, @Last INT = (SELECT MAX(Seq) FROM @List),
             @ChargeId INT, @Status TINYINT, @CtStatus TINYINT, @Ref NVARCHAR(30), @Method NVARCHAR(10), @InLanded BIT,
-            @AmountBase DECIMAL(18,2), @Label NVARCHAR(200), @After BIT, @Problem NVARCHAR(400);
+            @AmountBase DECIMAL(18,2), @Label NVARCHAR(200), @After BIT, @Problem NVARCHAR(400), @PostAmount DECIMAL(18,2);
     WHILE @Seq <= @Last
     BEGIN
         SELECT @ChargeId = ChargeId, @Status = Status, @CtStatus = CtStatus, @Ref = Ref, @Method = Method, @InLanded = InLanded,
-               @AmountBase = AmountBase, @Label = Label
+               @AmountBase = AmountBase, @Label = Label, @PostAmount = PostAmountBase
         FROM @List WHERE Seq = @Seq;
 
         SET @After = CASE WHEN @Status = 1 AND @CtStatus = 6 AND @InLanded = 1 THEN 1 ELSE 0 END;
         -- the post's refusals of a charge it cannot take, in its words
         SET @Problem = CASE WHEN @Status <> 1 THEN N'A charge of container ' + @Ref + N' is not a draft.'
-                            WHEN @CtStatus IN (7, 8) THEN N'Container ' + @Ref + N' is closed or cancelled.' END;
+                            WHEN @CtStatus IN (7, 8) THEN N'Container ' + @Ref + N' is closed or cancelled.'
+                            ELSE (SELECT BivacProblem FROM @List WHERE Seq = @Seq) END;                       -- (124)
         DELETE FROM @Share;
 
-        IF @After = 1
+        IF @After = 1 AND @Problem IS NULL
         BEGIN
             BEGIN TRY
                 BEGIN TRANSACTION;
+
+                -- (124) a BIVAC draft nobody priced: divided at the cost of the piece it will take
+                IF @PostAmount <> @AmountBase
+                BEGIN
+                    UPDATE logistics.ContainerCharges SET Amount = @PostAmount, AmountBase = @PostAmount WHERE Id = @ChargeId;
+                    SET @AmountBase = @PostAmount;
+                END
 
                 IF @Method <> N'Manual'
                     EXEC logistics.usp_ContainerCharge_Allocate @ChargeId, 0;
@@ -94,9 +116,14 @@ BEGIN
         SET @Seq += 1;
     END
 
-    SELECT o.ChargeId, ch.ContainerId, c.ContainerRef, t.ChargeCode, t.ChargeName, ch.AmountBase, o.AfterReceipt,
-           o.ReceivedBase, o.InStockBase, o.ToStockBase, o.ToCostOfSalesBase, o.Problem
+    SELECT o.ChargeId, ch.ContainerId, c.ContainerRef, t.ChargeCode, t.ChargeName,
+           AmountBase = ISNULL(l.PostAmountBase, ch.AmountBase),                                             -- (124) as it will be posted
+           o.AfterReceipt,
+           o.ReceivedBase, o.InStockBase, o.ToStockBase, o.ToCostOfSalesBase, o.Problem,
+           IsBivac = CAST(CASE WHEN l.BivacItemId IS NOT NULL THEN 1 ELSE 0 END AS BIT),                     -- (124)
+           BivacWarehouseCode = (SELECT WarehouseCode FROM masterdata.Warehouses WHERE Id = l.BivacWarehouseId)
     FROM @Out o
+    INNER JOIN @List l                       ON l.ChargeId = o.ChargeId
     INNER JOIN logistics.ContainerCharges ch ON ch.Id = o.ChargeId
     INNER JOIN logistics.Containers c        ON c.Id = ch.ContainerId
     INNER JOIN purchase.ChargeTypes t        ON t.Id = ch.ChargeTypeId

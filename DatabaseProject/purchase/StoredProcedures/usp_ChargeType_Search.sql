@@ -20,6 +20,7 @@ BEGIN
 
     SELECT c.Id, c.ChargeCode, c.ChargeName, c.AllocationMethod, c.IncludeInLandedCost, c.IsRecoverableTax, c.Description, c.IsActive,
            c.IsDeduction,                                                  -- (102)
+           c.IsBivac,                                                      -- (124)
            UsageCount = (SELECT COUNT(*) FROM purchase.PurchaseCharges pc WHERE pc.ChargeTypeId = c.Id)
                       + (SELECT COUNT(*) FROM logistics.ContainerCharges cc WHERE cc.ChargeTypeId = c.Id),
            c.CreatedAtUtc, c.UpdatedAtUtc, c.RowVersion,

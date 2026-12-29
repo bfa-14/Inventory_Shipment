@@ -1,6 +1,5 @@
-/* ================================================================== 4-6. The procedures re-created */
+-- first out cost of its piece (or the cost typed), not a port's; its warehouse and whether its cost was typed are kept.
 
--- Re-created (113) from script 102's body: + PaymentType, PaymentMethodId, PaymentAccountId, PaymentReference. Nothing else changes.
 CREATE   PROCEDURE logistics.usp_ContainerCharge_Create
     @ContainerIds     logistics.tvp_IdList READONLY,
     @MovementId       INT            = NULL,
@@ -21,7 +20,9 @@ CREATE   PROCEDURE logistics.usp_ContainerCharge_Create
     @PaymentType      TINYINT        = NULL,      -- (113) 1 Cash, 2 On account (NULL = On account)
     @PaymentMethodId  INT            = NULL,      -- (113) Cash: how it was paid
     @PaymentAccountId INT            = NULL,      -- (113) Cash: the cash / bank account it was paid from
-    @PaymentReference NVARCHAR(100)  = NULL       -- (113) Cash: a transfer no.
+    @PaymentReference NVARCHAR(100)  = NULL,      -- (113) Cash: a transfer no.
+    @Bivac            logistics.tvp_ContainerBivac READONLY   -- (124) a BIVAC charge: per container, the warehouse its piece
+                                                              --       is taken from and the cost typed (both optional)
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -65,11 +66,26 @@ BEGIN
 
     DECLARE @Msg NVARCHAR(400);
 
-    -- (97) A BIVAC CHARGE NAMES ITS BIVAC ITEM, whose cost at each container's port is the charge of that container (in
-    -- the base currency): the amount, the currency and the split typed are not used. Its posting takes 1 piece of the
-    -- item out of the container's warehouse with a BIVAC Out (usp_ContainerCharge_Post).
+    -- (97, 124) A BIVAC CHARGE NAMES ITS BIVAC ITEM. Each container's charge is the cost of the piece taken for it, first
+    -- in first out, from its warehouse (the container's, or the one named in @Bivac), in the base currency: the amount, the
+    -- currency and the split typed are not used - unless a cost is typed for the container (@Bivac.CostBase), which stays.
+    -- Its posting takes the piece out with a BIVAC Out (usp_ContainerCharge_Post) and gives an amount nobody typed the
+    -- cost of that very piece.
     SET @Msg = (SELECT b.Reason FROM logistics.fn_ContainerCharge_BivacBlock(@ChargeTypeId, @BivacItemId, @ContainerIds) b);
     IF @Msg IS NOT NULL THROW 70000, @Msg, 1;
+    IF @BivacItemId IS NOT NULL
+    BEGIN
+        IF EXISTS (SELECT 1 FROM @Bivac WHERE CostBase < 0) THROW 70000, 'The BIVAC cost cannot be negative.', 1;
+        SELECT TOP (1) @Msg = N'Container ' + c.ContainerRef + N': ' + w.WarehouseCode + N' cannot give its BIVAC piece. Choose an active warehouse at the bottom of the tree.'
+        FROM @Bivac b
+        INNER JOIN logistics.Containers c  ON c.Id = b.ContainerId
+        INNER JOIN masterdata.Warehouses w ON w.Id = b.WarehouseId
+        WHERE b.ContainerId IN (SELECT Id FROM @Ids) AND (w.IsActive = 0 OR masterdata.fn_Warehouse_IsLeaf(w.Id) = 0)
+        ORDER BY c.ContainerRef;
+        IF @Msg IS NOT NULL THROW 70000, @Msg, 1;
+        IF EXISTS (SELECT 1 FROM @Bivac b WHERE b.WarehouseId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM masterdata.Warehouses w WHERE w.Id = b.WarehouseId))
+            THROW 70000, 'A warehouse chosen for a BIVAC piece was not found.', 1;
+    END
     SELECT TOP (1) @Msg = CASE WHEN c.Id IS NULL THEN N'A selected container no longer exists.'
                                ELSE N'Container ' + c.ContainerRef + N' is closed or cancelled.' END
     FROM @Ids x LEFT JOIN logistics.Containers c ON c.Id = x.Id
@@ -136,14 +152,25 @@ BEGIN
         END
     END
 
-    -- (97) a BIVAC charge: each container's amount is the item's cost at its port, in the base currency
+    -- (124) a BIVAC charge: each container's amount is the cost of its piece, first in first out (the containers of one
+    --       warehouse one piece after the other, by container id: the order their charges are posted in), or the cost
+    --       typed for it; in the base currency
+    DECLARE @BivacRows TABLE (ContainerId INT PRIMARY KEY, WarehouseId INT NULL, Typed BIT NOT NULL, Amount DECIMAL(18,2) NOT NULL);
     IF @BivacItemId IS NOT NULL
     BEGIN
         SET @CurrencyId = @BaseCurrency;
         SET @Rate = 1;
         SET @CurrencyCode = (SELECT CurrencyCode FROM masterdata.Currencies WHERE Id = @BaseCurrency);
-        UPDATE s SET Amount = bc.CostBase
-        FROM @Split s CROSS APPLY logistics.fn_Container_BivacCost(s.ContainerId, @BivacItemId) bc;
+        INSERT INTO @BivacRows (ContainerId, WarehouseId, Typed, Amount)
+        SELECT r.ContainerId, r.WarehouseId, CASE WHEN r.CostBase IS NOT NULL THEN 1 ELSE 0 END,
+               ISNULL(r.CostBase, ROUND(ISNULL(f.UnitCostBase, 0), 2))
+        FROM (SELECT s.ContainerId, bw.WarehouseId, b.CostBase,
+                     Skipped = ROW_NUMBER() OVER (PARTITION BY bw.WarehouseId ORDER BY s.ContainerId) - 1
+              FROM @Split s
+              LEFT JOIN @Bivac b ON b.ContainerId = s.ContainerId
+              CROSS APPLY logistics.fn_Container_BivacWarehouse(s.ContainerId, b.WarehouseId) bw) r
+        OUTER APPLY (SELECT c.UnitCostBase FROM inventory.fn_Fifo_Cost(@BivacItemId, r.WarehouseId, r.Skipped, 1) c WHERE r.WarehouseId IS NOT NULL) f;
+        UPDATE s SET Amount = b.Amount FROM @Split s INNER JOIN @BivacRows b ON b.ContainerId = s.ContainerId;
         SET @TotalAmount = (SELECT SUM(Amount) FROM @Split);
         SET @SplitRule = N'Same';
     END
@@ -175,12 +202,15 @@ BEGIN
 
         INSERT INTO logistics.ContainerCharges (ContainerId, MovementId, GroupId, ChargeTypeId, Description, ProviderPartyId, Reference, ChargeDate,
                                                 CurrencyId, RateType, ExchangeRate, Amount, AmountBase, AllocationMethod, IncludeInLandedCost, Notes, CreatedBy,
-                                                BivacItemId, PaymentType, PaymentMethodId, PaymentAccountId, PaymentReference)
+                                                BivacItemId, PaymentType, PaymentMethodId, PaymentAccountId, PaymentReference,
+                                                BivacWarehouseId, BivacCostTyped)
         OUTPUT inserted.Id, inserted.ContainerId INTO @New (Id, ContainerId)
         SELECT s.ContainerId, @MovementId, @Group, @ChargeTypeId, @Description, @ProviderPartyId, @Reference, @ChargeDate,
                @CurrencyId, @RateType, @Rate, s.Amount, ROUND(s.Amount / @Rate, 2), @Method, @InLanded, @Notes, @UserId,
-               @BivacItemId, @PaymentType, @PaymentMethodId, @PaymentAccountId, @PaymentReference
-        FROM @Split s;
+               @BivacItemId, @PaymentType, @PaymentMethodId, @PaymentAccountId, @PaymentReference,
+               b.WarehouseId, ISNULL(b.Typed, 0)
+        FROM @Split s
+        LEFT JOIN @BivacRows b ON b.ContainerId = s.ContainerId;
 
         DECLARE @ChargeId INT;
         DECLARE newc CURSOR LOCAL FAST_FORWARD FOR SELECT Id FROM @New ORDER BY Id;

@@ -1,3 +1,5 @@
+-- amount nobody typed is the cost of the piece taken when the charge is allocated, enters the cost and is paid.
+
 CREATE   PROCEDURE logistics.usp_ContainerCharge_Post
     @Id         INT       = NULL,
     @Ids        logistics.tvp_IdList READONLY,
@@ -50,6 +52,22 @@ BEGIN
             INNER JOIN masterdata.Currencies cur ON cur.Id = ch.CurrencyId
             WHERE ch.Id = @ChargeId;
 
+            -- (97, 124) A BIVAC CHARGE TAKES ITS PIECE FIRST: 1 piece of its BIVAC item leaves its warehouse, first in first
+            -- out, with a BIVAC Out posted here (Inventory > BIVAC Out shows it, Reference No. the container). An amount
+            -- nobody typed becomes what that piece really cost, BEFORE the charge is divided over the container's items,
+            -- enters the cost and is paid. Refused with the BIVAC Out's own words (no piece left, a warehouse the user may
+            -- not use...), and then nothing of the post is kept.
+            IF EXISTS (SELECT 1 FROM logistics.ContainerCharges WHERE Id = @ChargeId AND BivacItemId IS NOT NULL AND BivacOutDocumentId IS NULL)
+            BEGIN
+                EXEC logistics.usp_ContainerCharge_PostBivacOut @ChargeId, @UserId;
+                SELECT @AmountBase = ch.AmountBase,
+                       @Label = t.ChargeCode + N' ' + t.ChargeName + N' ' + CAST(ch.Amount AS NVARCHAR(30)) + N' ' + cur.CurrencyCode
+                FROM logistics.ContainerCharges ch
+                INNER JOIN purchase.ChargeTypes t    ON t.Id = ch.ChargeTypeId
+                INNER JOIN masterdata.Currencies cur ON cur.Id = ch.CurrencyId
+                WHERE ch.Id = @ChargeId;
+            END
+
             SET @After = CASE WHEN @CtStatus = 6 AND @InLanded = 1 THEN 1 ELSE 0 END;
 
             IF @InLanded = 1 AND @Method <> N'Manual'
@@ -99,12 +117,6 @@ BEGIN
                     IF @Msg IS NOT NULL THROW 70013, @Msg, 1;
                 END
             END
-
-            -- (97) A BIVAC CHARGE TAKES ITS BIVAC OUT OF THE CONTAINER'S WAREHOUSE: 1 piece of its BIVAC item, posted with
-            -- the charge (Inventory > BIVAC Out shows it, Reference No. the container); refused with the BIVAC Out's own
-            -- words (not enough stock, a warehouse the user may not use...), and then nothing of the post is kept.
-            IF EXISTS (SELECT 1 FROM logistics.ContainerCharges WHERE Id = @ChargeId AND BivacItemId IS NOT NULL AND BivacOutDocumentId IS NULL)
-                EXEC logistics.usp_ContainerCharge_PostBivacOut @ChargeId, @UserId;
 
             INSERT INTO logistics.ContainerAudit (ContainerId, Action, Details, UserId)
             VALUES (@ContainerId, N'Updated', LEFT(N'Charge posted: ' + @Label

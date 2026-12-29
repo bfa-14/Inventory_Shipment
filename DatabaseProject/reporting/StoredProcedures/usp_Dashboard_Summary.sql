@@ -1,4 +1,6 @@
-/* ================================================================== 1. reporting.usp_Dashboard_Summary (from script 72) */
+/* ================================================================== 9. The Dashboard: the stock value without the BIVAC items */
+
+-- Re-created (124) from the body of script 117: the inventory value and the items in stock leave the BIVAC items out.
 
 CREATE   PROCEDURE reporting.usp_Dashboard_Summary
     @BranchId INT  = NULL,
@@ -88,7 +90,8 @@ BEGIN
            ItemsInStock = COUNT(DISTINCT CASE WHEN s.OnHand > 0 THEN s.ItemId END)
     FROM @Stock s
     INNER JOIN inventory.Items i ON i.Id = s.ItemId
-    WHERE @WarehouseId IS NULL OR s.WarehouseId IN (SELECT Id FROM @Wh);   -- (117)
+    WHERE (@WarehouseId IS NULL OR s.WarehouseId IN (SELECT Id FROM @Wh))   -- (117)
+      AND i.IsBivac = 0;                                                    -- (124) as Stock Valuation, which leaves them out unless asked
 
     /* 5 ---------------------------------------------------------------------------- on the way */
     -- (72) STILL TO RECEIVE, THE GOODS RECEIPTS' WAY (script 65), in the three parts of the "Outstanding order" and

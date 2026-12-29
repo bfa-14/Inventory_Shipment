@@ -1,3 +1,5 @@
+-- BIVAC draft's warehouse and whether its amount is typed or first in first out. Nothing else changes.
+
 CREATE   PROCEDURE logistics.usp_ContainerCharge_Update
     @Id               INT,
     @MovementId       INT            = NULL,
@@ -18,7 +20,9 @@ CREATE   PROCEDURE logistics.usp_ContainerCharge_Update
     @PaymentType      TINYINT        = NULL,      -- (113) 1 Cash, 2 On account (NULL = On account)
     @PaymentMethodId  INT            = NULL,
     @PaymentAccountId INT            = NULL,
-    @PaymentReference NVARCHAR(100)  = NULL
+    @PaymentReference NVARCHAR(100)  = NULL,
+    @BivacWarehouseId INT            = NULL,      -- (124) a BIVAC charge: where its piece is taken from (NULL = as it is)
+    @BivacCostTyped   BIT            = NULL       -- (124) 1 = @Amount is typed, 0 = first in first out (NULL = as it is, typed when @Amount changes)
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -69,7 +73,7 @@ BEGIN
         THROW 70000, 'The provider is not found or inactive.', 1;
     -- (97) a BIVAC charge keeps its type (its BIVAC item goes with it); another charge does not become one here
     DECLARE @WasBivac BIT = CASE WHEN EXISTS (SELECT 1 FROM logistics.ContainerCharges WHERE Id = @Id AND BivacItemId IS NOT NULL) THEN 1 ELSE 0 END;
-    DECLARE @IsBivacType BIT = CASE WHEN EXISTS (SELECT 1 FROM purchase.ChargeTypes WHERE Id = @ChargeTypeId AND ChargeCode = N'BIV') THEN 1 ELSE 0 END;
+    DECLARE @IsBivacType BIT = CASE WHEN EXISTS (SELECT 1 FROM purchase.ChargeTypes WHERE Id = @ChargeTypeId AND IsBivac = 1) THEN 1 ELSE 0 END;   -- (124) the tick, not the code
     IF @WasBivac = 1 AND @IsBivacType = 0
         THROW 70000, 'A BIVAC charge keeps its charge type: delete this draft and add the charge again with Add charge.', 1;
     IF @WasBivac = 0 AND @IsBivacType = 1
@@ -79,6 +83,29 @@ BEGIN
         THROW 70000, 'The container is not part of this movement (or the movement is cancelled).', 1;
 
     DECLARE @BaseCurrency INT = (SELECT TOP (1) Id FROM masterdata.Currencies WHERE IsBaseCurrency = 1 AND IsActive = 1);
+    -- (124) A BIVAC CHARGE stays in the base currency; its warehouse may change (active, at the bottom of the tree), and its
+    --       amount is typed or first in first out: the cost of the oldest piece of its warehouse now (the posting takes
+    --       the real one). Sent without the flag by an older page: typed as soon as the amount differs from the stored one.
+    IF @WasBivac = 1
+    BEGIN
+        SET @CurrencyId = @BaseCurrency;
+        SET @ExchangeRate = NULL;
+        DECLARE @BivItem INT, @OldTyped BIT, @OldAmount DECIMAL(18,2), @OldWarehouse INT;
+        SELECT @BivItem = BivacItemId, @OldTyped = BivacCostTyped, @OldAmount = Amount, @OldWarehouse = BivacWarehouseId
+        FROM logistics.ContainerCharges WHERE Id = @Id;
+        SET @BivacWarehouseId = ISNULL(@BivacWarehouseId, @OldWarehouse);
+        IF @BivacWarehouseId IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM masterdata.Warehouses w WHERE w.Id = @BivacWarehouseId AND w.IsActive = 1 AND masterdata.fn_Warehouse_IsLeaf(w.Id) = 1)
+            THROW 70000, 'The warehouse cannot give the BIVAC piece. Choose an active warehouse at the bottom of the tree.', 1;
+        SET @BivacCostTyped = ISNULL(@BivacCostTyped, CASE WHEN @Amount <> @OldAmount THEN 1 ELSE @OldTyped END);
+        IF @BivacCostTyped = 0
+            SET @Amount = ISNULL((SELECT ROUND(f.UnitCostBase, 2)
+                                  FROM logistics.fn_Container_BivacWarehouse(@ContainerId, @BivacWarehouseId) bw
+                                  CROSS APPLY inventory.fn_Fifo_Cost(@BivItem, bw.WarehouseId, 0, 1) f
+                                  WHERE bw.WarehouseId IS NOT NULL), @Amount);
+    END
+    ELSE
+        SELECT @BivacWarehouseId = NULL, @BivacCostTyped = 0;
     SET @CurrencyId = ISNULL(@CurrencyId, @BaseCurrency);
     IF NOT EXISTS (SELECT 1 FROM masterdata.Currencies WHERE Id = @CurrencyId AND IsActive = 1)
         THROW 70000, 'Currency not found or inactive.', 1;
@@ -128,6 +155,7 @@ BEGIN
             Reference = @Reference, ChargeDate = @ChargeDate, CurrencyId = @CurrencyId, RateType = @RateType, ExchangeRate = @Rate,
             Amount = @Amount, AmountBase = @AmountBase, AllocationMethod = @Method, IncludeInLandedCost = @InLanded, Notes = @Notes,
             PaymentType = @PaymentType, PaymentMethodId = @PaymentMethodId, PaymentAccountId = @PaymentAccountId, PaymentReference = @PaymentReference,
+            BivacWarehouseId = @BivacWarehouseId, BivacCostTyped = @BivacCostTyped,                                  -- (124)
             UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @UserId
         WHERE Id = @Id;
 

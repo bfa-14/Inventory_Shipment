@@ -13,6 +13,8 @@ CREATE TABLE [inventory].[StockDocumentLines] (
     [LineTotal]      AS              (CONVERT([decimal](18,2),[Quantity]*[UnitCost])) PERSISTED,
     [Notes]          NVARCHAR (300)  NULL,
     [SourceLineId]   INT             NULL,
+    [CostTyped]      BIT             CONSTRAINT [DF_StockDocumentLines_CostTyped] DEFAULT ((0)) NOT NULL,
+    [FifoUnitCost]   DECIMAL (18, 4) NULL,
     CONSTRAINT [PK_StockDocumentLines] PRIMARY KEY CLUSTERED ([Id] ASC),
     CONSTRAINT [CK_StockDocumentLines_Cost] CHECK ([UnitCost]>=(0)),
     CONSTRAINT [CK_StockDocumentLines_Formula] CHECK ([PackingFormula]>=(1)),
